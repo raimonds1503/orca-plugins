@@ -54,3 +54,31 @@ test('dev.start without a workspace is refused before any host call', async () =
   assert.deepEqual(host.callsOf('terminal.create'), [])
   await worker.deactivate()
 })
+
+test('status bar: route count in green, "Portless" when idle, a warning when portless is missing', () => {
+  const ws = { id: 'w', name: 'checkout', path: '/w' }
+  const r = (hostname: string) => ({ hostname, url: `https://${hostname}`, port: 1, pid: 1, registeredAt: 1, cwd: '/w' })
+  const base = { error: null, workspace: ws, routes: [], groups: [], binary: 'x', fetchedAt: 1 }
+  const busy = main.statusFor({ ...base, routes: [r('checkout.api.acme.localhost'), r('checkout.acme.localhost')] })
+  assert.equal(busy.text, '2')
+  assert.equal(busy.tone, 'success')
+  assert.ok(busy.tooltip.startsWith('2 routes in checkout: checkout.acme, checkout.api.acme.'), busy.tooltip)
+  assert.ok(busy.tooltip.endsWith('(⌘⇧P)'))
+  assert.deepEqual(main.statusFor(base), { text: 'Portless', tone: 'neutral', tooltip: 'No portless routes in checkout. Open Portless URLs (⌘⇧P)' })
+  assert.equal(main.statusFor({ ...base, error: { kind: 'missing', message: 'portless was not found.' } }).tone, 'warning')
+})
+
+test('activating registers the open command and sets the status bar item', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.list': { workspaces: [], truncated: false },
+      'workspace.readContext': { workspaceId: 'w', branch: '', displayName: 'w', terminals: [] },
+      'statusBar.update': { ok: true }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  await new Promise((resolve) => setTimeout(resolve, 300))
+  assert.ok(host.calls.some((c: { method: string }) => c.method === 'statusBar.update'), JSON.stringify(host.calls))
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})

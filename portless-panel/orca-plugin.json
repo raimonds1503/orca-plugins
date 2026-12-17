@@ -16,8 +16,34 @@
         "id": "portless-panel",
         "title": "Portless URLs",
         "icon": "globe",
-        "entry": "src/panel.tsx",
-        "ui": "components"
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ],
+    "commands": [
+      {
+        "id": "portless.open",
+        "title": "Portless URLs: Open panel"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "portless.open",
+        "key": "Mod+Shift+P"
+      }
+    ],
+    "events": [
+      {
+        "on": "workspace.changed"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "portless-status",
+        "text": "Portless",
+        "icon": "globe",
+        "tooltip": "Open Portless URLs (\u2318\u21e7P)",
+        "command": "portless.open"
       }
     ]
   },

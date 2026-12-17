@@ -5,7 +5,7 @@ import { access, constants, readdir, realpath } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import { byHostname, groupRoutes, isInside, parseLsof, parseRoutes, type WorkspaceRow } from './match'
+import { byHostname, groupRoutes, isInside, mainFirst, parseLsof, parseRoutes, type WorkspaceRow } from './match'
 import type { DevStartAnswer, Route, RoutesAnswer } from './protocol'
 
 const HOME = homedir()
@@ -196,7 +196,105 @@ export async function startDev(orca: OrcaWorkerApi, workspaceId: string): Promis
   }
 }
 
+// ---- Opening the panel: ⌘⇧P and the status bar item ------------------------------------------
+
+const ORCA_CLIS = ['/Applications/Orca.app/Contents/Resources/bin/orca', join(HOME, 'Applications/Orca.app/Contents/Resources/bin/orca')]
+
+/** Shows this plugin's panel in the right sidebar. The plugin API cannot open a panel, so this asks Orca's CLI. */
+export async function openPanel(): Promise<void> {
+  let cli: string | null = null
+  for (const path of [process.env.ORCA_CLI_COMMAND, ...ORCA_CLIS].filter((p): p is string => !!p)) {
+    if (await executable(path)) {
+      cli = path
+      break
+    }
+  }
+  if (!cli) throw new Error("Orca's CLI was not found, so the Portless URLs panel could not be opened.")
+  const listed = await run(cli, ['plugin', 'list', '--json'])
+  const plugins = (JSON.parse(listed.stdout || '{}') as { result?: { plugins?: { pluginKey: string }[] } }).result?.plugins ?? []
+  const plugin = plugins.find((p) => p.pluginKey.endsWith('.portless-panel'))
+  if (!plugin) throw new Error('The Portless URLs plugin is not installed.')
+  const opened = await run(cli, ['plugin', 'open', plugin.pluginKey, '--panel', 'portless-panel', '--json'])
+  if (opened.code !== 0) throw new Error('Orca could not open the Portless URLs panel.')
+}
+
+// ---- Status bar: the focused workspace's route count ------------------------------------------
+
+export const STATUS_ITEM = 'portless-status'
+const STATUS_POLL_MS = 15_000
+const STATUS_DEBOUNCE_MS = 500
+const OPEN_HINT = 'Open Portless URLs (⌘⇧P)'
+
+/** The status bar item for an answer: the route count in green when something runs, else "Portless". */
+export function statusFor(answer: RoutesAnswer) {
+  if (answer.error) return { text: 'Portless', tone: 'warning' as const, tooltip: `${answer.error.message} ${OPEN_HINT}` }
+  const n = answer.routes.length
+  if (!n) {
+    const where = answer.workspace ? answer.workspace.name : 'the focused workspace'
+    return { text: 'Portless', tone: 'neutral' as const, tooltip: `No portless routes in ${where}. ${OPEN_HINT}` }
+  }
+  const names = mainFirst(answer.routes).routes.map((r) => r.hostname.replace(/\.localhost$/, ''))
+  const list = names.slice(0, 5).join(', ') + (names.length > 5 ? `, and ${names.length - 5} more` : '')
+  return { text: String(n), tone: 'success' as const, tooltip: `${n} route${n === 1 ? '' : 's'} in ${answer.workspace?.name}: ${list}. ${OPEN_HINT}` }
+}
+
+function startStatusBar(orca: OrcaWorkerApi): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let focus: string | null | undefined
+  let last = ''
+  let busy = false
+  const update = async () => {
+    if (busy) return
+    busy = true
+    try {
+      const next = statusFor(await getRoutes(orca, focus))
+      const key = JSON.stringify(next)
+      if (key === last) return
+      last = key
+      await orca.host.call('statusBar.update', { id: STATUS_ITEM, ...next })
+    } catch (e) {
+      orca.log(`status bar: ${(e as Error).message || String(e)}`)
+    } finally {
+      busy = false
+    }
+  }
+  const sub = orca.events.on('workspace.changed', ({ context }) => {
+    const id = context?.workspaceId ?? null
+    if (id === focus) return
+    focus = id
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void update(), STATUS_DEBOUNCE_MS)
+    unref(timer)
+  })
+  // Dev servers start and stop without an Orca event.
+  const poll = setInterval(() => void update(), STATUS_POLL_MS)
+  unref(poll)
+  void update()
+  return () => {
+    if (timer) clearTimeout(timer)
+    clearInterval(poll)
+    sub.dispose()
+  }
+}
+
+/** Timers never keep the worker's process (or a test run) alive on their own. */
+function unref(timer: unknown): void {
+  ;(timer as { unref?: () => void } | null)?.unref?.()
+}
+
+let stopStatusBar: (() => void) | null = null
+
+export function deactivate(): void {
+  stopStatusBar?.()
+  stopStatusBar = null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  orca.commands.register('portless.open', async () => {
+    await openPanel()
+    return 'Opened Portless URLs'
+  })
+  stopStatusBar = startStatusBar(orca)
   orca.panels.handle('routes.get', async (input) => getRoutes(orca, input?.workspaceId))
   orca.panels.handle('dev.start', async (input) => startDev(orca, input?.workspaceId))
 }
