@@ -76,10 +76,11 @@ button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
 .row:not(.unread) .name { color: color-mix(in srgb, var(--fg) 82%, transparent); }
 .row.unread .name { font-weight: 600; color: var(--fg); }
 .line2 { font-size: 11.5px; color: var(--muted); }
-.meta { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow: hidden; }
-.project { white-space: nowrap; flex: none; max-width: 55%; overflow: hidden; text-overflow: ellipsis; }
+.meta { display: flex; align-items: center; gap: 6px; min-width: min(40%, 96px); flex: 1 1 auto; overflow: hidden; }
+/* The project name takes the room it needs; a branch next to it gives way first. */
+.project { white-space: nowrap; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .sep { opacity: .5; flex: none; }
-.branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 10.5px; }
+.branch { display: inline-flex; align-items: center; gap: 3px; min-width: 0; flex: 0 100 auto; font-family: var(--orca-font-mono, ui-monospace, monospace); font-size: 10.5px; }
 .branch .icon { width: 11px; height: 11px; opacity: .7; }
 .branch-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
@@ -168,8 +169,29 @@ html.light .project { color: hsl(var(--h) var(--s, 60%) 36%); }
 @keyframes sweep { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 
 
-/* Git badges: uncommitted, not pushed, behind */
-.gits { flex: none; display: inline-flex; align-items: center; gap: 6px; margin-left: auto; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums; }
+/* Jira ticket: key and status, coloured by To Do / In Progress / Done */
+.jira {
+  flex: 0 1 auto; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: 17px; padding: 0 6px 0 4px; margin-left: auto;
+  border-radius: 999px; font-size: 10.5px; font-weight: 600; cursor: pointer; max-width: 50%;
+  color: var(--jira); background: color-mix(in srgb, var(--jira) 14%, transparent);
+}
+.jira:hover { background: color-mix(in srgb, var(--jira) 26%, transparent); }
+.jira .icon { width: 11px; height: 11px; flex: none; }
+.jira-key { flex: none; font-variant-numeric: tabular-nums; }
+.jira-status { font-weight: 500; opacity: .85; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jira-status::before { content: '·'; margin-right: 4px; opacity: .6; }
+.jira-todo, .jira-unknown { --jira: var(--muted); }
+.jira-progress { --jira: var(--blue); }
+.jira-done { --jira: var(--green); }
+.jira + .gits, .jira + .ports, .jira + .pr { margin-left: 6px; }
+
+/* Git pill: uncommitted, not pushed, behind, each in its own colour */
+.gits {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; height: 17px; padding: 0 6px; margin-left: auto;
+  border-radius: 999px; font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+  background: color-mix(in srgb, var(--muted) 16%, transparent);
+}
+.gits > .icon { width: 11px; height: 11px; color: var(--muted); margin-right: -2px; }
 .git { display: inline-flex; align-items: center; gap: 2px; }
 .git .icon { width: 10px; height: 10px; stroke-width: 2.5; }
 .git-dirty { color: var(--amber); }

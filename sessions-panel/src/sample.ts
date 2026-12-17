@@ -52,6 +52,7 @@ const M = 60_000
     }
   },
   git: { 'AC-101 Extend refund flow to handle unpaid orders': { dirty: 15, unpushed: 3, behind: 0, upstream: false }, Favourites: { dirty: 0, unpushed: 0, behind: 12, upstream: true } },
+  jira: { 'Fix Google Analytics events': { key: 'FH-1121', title: 'Fix Google Analytics events', url: 'u', status: { name: 'Waiting / Staging', category: 'progress' } } },
   prError: null
 }
 

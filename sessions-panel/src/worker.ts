@@ -5,6 +5,7 @@ import { findIcon, primePrCache, prCacheSnapshot, repoGroups, repoPrs } from './
 import { openPluginPanel, openPortlessPanel, workspacePorts } from './ports'
 import { attention, shelve } from './shelve'
 import { workspacesGit } from './gitstate'
+import { workspacesJira } from './jira'
 import type { ProjectDecor, PrsAnswer, SentBack, Snoozes, Task, TaskKind, TasksAnswer } from './protocol'
 
 export const SNOOZES = 'snoozes'
@@ -297,6 +298,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     // Bots are plain folders; git state is for worktrees and main threads.
     const gitIds = new Set(lastKinds.filter((t) => t.kind !== 'bot').map((t) => t.id))
     return workspacesGit(paths.filter((p) => gitIds.has(p.id)), new Set(input?.stale ?? []))
+  })
+  orca.panels.handle('tasks.jira', async (input) => {
+    await index(orca)
+    // Only worktrees carry Orca's ticket links.
+    const ids = lastKinds.filter((t) => t.kind === 'worktree').map((t) => t.id)
+    return workspacesJira(ids, new Set(input?.stale ?? []))
   })
   orca.panels.handle('tasks.ports', async () => workspacePorts((await index(orca)).paths))
   orca.panels.handle('task.showPorts', async ({ workspaceId }) => {

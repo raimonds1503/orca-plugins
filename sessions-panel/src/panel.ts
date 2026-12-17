@@ -30,6 +30,7 @@ const state: ViewState = {
   prs: {},
   ports: {},
   git: {},
+  jira: {},
   prError: null
 }
 let customError: string | null = null
@@ -198,6 +199,16 @@ async function loadPorts(): Promise<void> {
   }
 }
 
+/** Linked Jira tickets and their status (the worker caches 15 min); `stale` tasks re-read status. */
+async function loadJira(stale: string[] = []): Promise<void> {
+  try {
+    state.jira = await orca.plugin.request('tasks.jira', { stale }, { timeoutMs: 60_000 })
+    draw()
+  } catch {
+    /* no ticket badges */
+  }
+}
+
 /** Local git state per task (the worker caches 30 s); `stale` tasks just stopped working. */
 async function loadGit(stale: string[] = []): Promise<void> {
   try {
@@ -280,6 +291,7 @@ async function refresh(force = false): Promise<void> {
         lastPrs = loadPrs(force, [...new Set(finished)])
         void loadPorts()
         void loadGit(force ? state.answer.tasks.map((t) => t.id) : finishedTasks)
+        void loadJira(force ? state.answer.tasks.map((t) => t.id) : finishedTasks)
       }
     }
   }
@@ -390,6 +402,12 @@ root.addEventListener('click', (event) => {
   if (pr) {
     event.stopPropagation()
     void orca.shell?.openExternal(pr.dataset.prUrl!)
+    return
+  }
+  const ticket = target.closest<HTMLElement>('[data-jira-url]')
+  if (ticket) {
+    event.stopPropagation()
+    void orca.shell?.openExternal(ticket.dataset.jiraUrl!)
     return
   }
   const ports = target.closest<HTMLElement>('[data-ports]')

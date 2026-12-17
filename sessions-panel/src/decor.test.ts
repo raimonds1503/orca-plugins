@@ -63,3 +63,16 @@ test('git status: changed entries and ahead/behind', async () => {
   assert.deepEqual(out, { dirty: 2, upstream: true, ahead: 2, behind: 35 })
   assert.deepEqual(parseStatus('# branch.oid abc\n# branch.head wip\n'), { dirty: 0, upstream: false, ahead: 0, behind: 0 })
 })
+
+test('Jira links come from Orca worktree rows; status from the issue', async () => {
+  const { linksFromWorktrees, statusFromIssue } = await import('./jira')
+  const links = linksFromWorktrees([
+    { identity: { key: 'wt2:local:a' }, linkedItems: [{ provider: 'github', type: 'pr', url: 'u' }, { provider: 'jira', identifier: 'FH-1', title: 'T', url: 'https://j/FH-1' }] },
+    { identity: { key: 'wt2:local:b' }, linkedItems: [{ provider: 'github', type: 'pr', url: 'u' }] }
+  ])
+  assert.deepEqual([...links], [['identity:wt2:local:a', { key: 'FH-1', title: 'T', url: 'https://j/FH-1' }]])
+  assert.deepEqual(statusFromIssue({ status: { name: 'Waiting / Staging', categoryKey: 'indeterminate' } }), { name: 'Waiting / Staging', category: 'progress' })
+  assert.deepEqual(statusFromIssue({ status: { name: 'Done', categoryKey: 'done' } }), { name: 'Done', category: 'done' })
+  assert.deepEqual(statusFromIssue({ status: { name: 'To Do', categoryKey: 'new' } }), { name: 'To Do', category: 'todo' })
+  assert.equal(statusFromIssue({}), null)
+})

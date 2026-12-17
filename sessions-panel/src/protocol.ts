@@ -18,6 +18,8 @@ declare module 'orca' {
     'tasks.ports': { output: Record<string, TaskPorts> }
     /** Local git state per task id (worktrees and main threads); `stale` ids are read again. */
     'tasks.git': { input: { stale?: string[] }; output: Record<string, GitState> }
+    /** The Jira ticket Orca has linked to each task, with its status; `stale` ids re-read status. */
+    'tasks.jira': { input: { stale?: string[] }; output: Record<string, JiraInfo> }
     /** Opens the workspace in Orca and shows the Portless URLs plugin's panel for it. */
     'task.showPorts': { input: { workspaceId: string }; output: { opened: boolean } }
     /** Snoozes a workspace until `until` (ms since epoch); answers every snooze. */
@@ -53,6 +55,11 @@ export type ProjectIcon = { src: string; bleed: boolean }
  * commits no remote has. `behind`: commits its upstream has, as of the last fetch.
  */
 export type GitState = { dirty: number; unpushed: number; behind: number; upstream: boolean }
+
+/** A ticket's status: its name in Jira, and which of To Do / In Progress / Done it counts as. */
+export type JiraStatus = { name: string; category: 'todo' | 'progress' | 'done' }
+/** A Jira ticket linked to a workspace in Orca. `status` is null when Jira could not be read. */
+export type JiraInfo = { key: string; title: string; url: string; status: JiraStatus | null }
 
 /** One portless dev URL. */
 export type PortRoute = { hostname: string; url: string; port: number }

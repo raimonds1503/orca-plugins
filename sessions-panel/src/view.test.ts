@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { Task } from './protocol'
 import { FOREVER } from './protocol'
-import { ago, branchLabel, dotKind, esc, gitHtml, hue, menuHtml, portsMenuHtml, prHtml, renderPanel, type ViewState } from './view'
+import { ago, branchLabel, dotKind, esc, gitHtml, jiraHtml, hue, menuHtml, portsMenuHtml, prHtml, renderPanel, type ViewState } from './view'
 
 const NOW = new Date(2026, 11, 17, 16, 30).getTime()
 const MIN = 60_000
@@ -13,7 +13,7 @@ const t = (id: string, over: Partial<Task> = {}): Task => ({
 function view(tasks: Task[], over: Partial<ViewState> = {}): ViewState {
   return {
     answer: { tasks, snoozes: {}, sentBack: {}, currentId: null, truncated: false, fetchedAt: NOW },
-    error: null, loading: false, snoozes: {}, sentBack: {}, tracker: {}, workingOpen: true, snoozedOpen: false, mainsOpen: false, currentId: null, menuFor: null, icons: {}, groups: {}, prs: {}, ports: {}, git: {}, prError: null,
+    error: null, loading: false, snoozes: {}, sentBack: {}, tracker: {}, workingOpen: true, snoozedOpen: false, mainsOpen: false, currentId: null, menuFor: null, icons: {}, groups: {}, prs: {}, ports: {}, git: {}, jira: {}, prError: null,
     ...over
   }
 }
@@ -179,4 +179,13 @@ test('git badges: uncommitted, not pushed, behind; nothing when clean', () => {
   assert.match(html, /git-ahead" title="2 commits not pushed"/)
   assert.match(html, /git-behind" title="35 commits behind its upstream, as of the last fetch"/)
   assert.match(gitHtml({ dirty: 0, unpushed: 1, behind: 0, upstream: false }), /1 commit not pushed \(branch never pushed\)/)
+})
+
+test('Jira badge: key and status, coloured by category, opens the ticket', () => {
+  assert.equal(jiraHtml(undefined), '')
+  const html = jiraHtml({ key: 'FH-1121', title: 'Fix Google Analytics events', url: 'https://x.atlassian.net/browse/FH-1121', status: { name: 'Waiting / Staging', category: 'progress' } })
+  assert.match(html, /class="jira jira-progress" data-jira-url="https:\/\/x.atlassian.net\/browse\/FH-1121"/)
+  assert.match(html, /title="FH-1121 · Fix Google Analytics events · Waiting \/ Staging"/)
+  assert.match(html, /jira-key">FH-1121<[\s\S]*jira-status">Waiting \/ Staging/)
+  assert.match(jiraHtml({ key: 'KN-290', title: 'KN-290 Refunds', url: 'u', status: null }), /jira-unknown[\s\S]*title="KN-290 · Refunds"/)
 })

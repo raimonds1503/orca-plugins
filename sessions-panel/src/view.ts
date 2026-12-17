@@ -1,6 +1,6 @@
 // Pure HTML rendering for the Tasks panel: state in, markup out. src/panel.ts puts it on the page
 // and wires the clicks; tests read the strings in Node.
-import { FOREVER, type GitState, type PrInfo, type ProjectIcon, type SentBack, type Task, type TaskPorts, type TasksAnswer, type Snoozes } from './protocol'
+import { FOREVER, type GitState, type JiraInfo, type PrInfo, type ProjectIcon, type SentBack, type Task, type TaskPorts, type TasksAnswer, type Snoozes } from './protocol'
 import { attention, shelve, statusPill, type WorkTracker } from './shelve'
 import { formatDay, formatWake, snoozePresets } from './time'
 
@@ -29,6 +29,8 @@ export type ViewState = {
   ports: Record<string, TaskPorts>
   /** Task id -> its local git state. */
   git: Record<string, GitState>
+  /** Task id -> the Jira ticket Orca has linked to it, with its status. */
+  jira: Record<string, JiraInfo>
   /** Why PRs could not be read (gh missing or not logged in), or null. */
   prError: string | null
 }
@@ -57,6 +59,8 @@ export const icons = {
   approved: svg('<path d="M3.85 8.62a4 4 0 0 1 4.78-4.77 4 4 0 0 1 6.74 0 4 4 0 0 1 4.78 4.78 4 4 0 0 1 0 6.74 4 4 0 0 1-4.77 4.78 4 4 0 0 1-6.75 0 4 4 0 0 1-4.78-4.77 4 4 0 0 1 0-6.76Z"/><path d="m9 12 2 2 4-4"/>'),
   changes: svg('<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v4"/><path d="M12 14h.01"/>'),
   infinity: svg('<path d="M12 12c-2-2.67-4-4-6-4a4 4 0 1 0 0 8c2 0 4-1.33 6-4Zm0 0c2 2.67 4 4 6 4a4 4 0 0 0 0-8c-2 0-4 1.33-6 4Z"/>'),
+  ticket: svg('<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>'),
+  fileDiff: svg('<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M9 10h6"/><path d="M12 13V7"/><path d="M9 17h6"/>'),
   arrowUp: svg('<path d="m5 12 7-7 7 7"/><path d="M12 19V5"/>'),
   arrowDown: svg('<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>'),
   globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
@@ -184,6 +188,14 @@ export function prHtml(pr: PrInfo | undefined): string {
   return `<button class="pr pr-${pr.state}" data-pr-url="${esc(pr.url)}" title="${esc(tip)}">${PR_ICON[pr.state]}<span>#${pr.number}</span>${check}${review}</button>`
 }
 
+/** The linked Jira ticket: key and status, coloured To Do / In Progress / Done; pressing opens it. */
+export function jiraHtml(j: JiraInfo | undefined): string {
+  if (!j) return ''
+  const status = j.status ? `<span class="jira-status">${esc(j.status.name)}</span>` : ''
+  const tip = [j.key, j.title.replace(new RegExp(`^${j.key}\\s*`), ''), j.status?.name].filter(Boolean).join(' · ')
+  return `<button class="jira jira-${j.status?.category ?? 'unknown'}" data-jira-url="${esc(j.url)}" title="${esc(tip)}">${icons.ticket}<span class="jira-key">${esc(j.key)}</span>${status}</button>`
+}
+
 /** Small git badges: uncommitted files, commits not pushed, commits behind (as of the last fetch). */
 export function gitHtml(g: GitState | undefined): string {
   if (!g) return ''
@@ -195,7 +207,7 @@ export function gitHtml(g: GitState | undefined): string {
     parts.push(`<span class="git git-ahead" title="${tip}">${icons.arrowUp}${g.unpushed}</span>`)
   }
   if (g.behind) parts.push(`<span class="git git-behind" title="${plural(g.behind, 'commit', 'commits')} behind its upstream, as of the last fetch">${icons.arrowDown}${g.behind}</span>`)
-  return parts.length ? `<span class="gits">${parts.join('')}</span>` : ''
+  return parts.length ? `<span class="gits">${icons.fileDiff}${parts.join('')}</span>` : ''
 }
 
 /** A small globe with the route count; pressing it opens a menu of the task's portless URLs. */
@@ -284,7 +296,7 @@ export function rowHtml(t: Task, s: ViewState, now: number, wakeAt?: number): st
   ${leadHtml(t, s)}
   <div class="main">
     <div class="line1"><span class="name" title="${esc(title(t))}">${esc(title(t))}</span>${wakeAt === undefined ? pillHtml(t) : ''}</div>
-    <div class="line2"><span class="meta">${meta}</span>${gitHtml(s.git[t.id])}${portsHtml(t.id, s.ports[t.id])}${prHtml(s.prs[t.id])}</div>
+    <div class="line2"><span class="meta">${meta}</span>${jiraHtml(s.jira[t.id])}${gitHtml(s.git[t.id])}${portsHtml(t.id, s.ports[t.id])}${prHtml(s.prs[t.id])}</div>
   </div>
   <div class="aside">${aside}${moreButton(t)}</div>
 </div>`
