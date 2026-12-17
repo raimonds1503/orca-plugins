@@ -137,8 +137,12 @@ export async function workspacePorts(workspaces: readonly { id: string; path: st
 
 const ORCA_CLIS = ['/Applications/Orca.app/Contents/Resources/bin/orca', join(HOME, 'Applications/Orca.app/Contents/Resources/bin/orca')]
 
-/** Shows the Portless URLs plugin's panel in Orca's right sidebar. The plugin API cannot open another plugin's panel, so this asks Orca's CLI. */
-export async function openPortlessPanel(): Promise<void> {
+/**
+ * Shows a plugin's panel in Orca's right sidebar, the plugin found by the id its key ends with
+ * (`portless-panel` matches `local.portless-panel`). The plugin API cannot open a panel itself,
+ * so this asks Orca's CLI.
+ */
+export async function openPluginPanel(pluginId: string, label: string): Promise<void> {
   let cli: string | null = null
   for (const path of [process.env.ORCA_CLI_COMMAND, ...ORCA_CLIS].filter((p): p is string => !!p)) {
     if (await executable(path)) {
@@ -146,12 +150,15 @@ export async function openPortlessPanel(): Promise<void> {
       break
     }
   }
-  if (!cli) throw new Error("Orca's CLI was not found, so the Portless URLs panel could not be opened.")
+  if (!cli) throw new Error(`Orca's CLI was not found, so the ${label} panel could not be opened.`)
   const listed = await run(cli, ['plugin', 'list', '--json'])
   const plugins = (JSON.parse(listed.stdout || '{}') as { result?: { plugins?: { pluginKey: string; panels?: { id: string }[] }[] } }).result?.plugins ?? []
-  const portless = plugins.find((p) => p.pluginKey.endsWith('.portless-panel'))
-  if (!portless) throw new Error('The Portless URLs plugin is not installed.')
-  const panel = portless.panels?.[0]?.id ?? 'portless-panel'
-  const opened = await run(cli, ['plugin', 'open', portless.pluginKey, '--panel', panel, '--json'])
-  if (opened.failed) throw new Error('Orca could not open the Portless URLs panel.')
+  const plugin = plugins.find((p) => p.pluginKey.endsWith(`.${pluginId}`))
+  if (!plugin) throw new Error(`The ${label} plugin is not installed.`)
+  const panel = plugin.panels?.[0]?.id ?? pluginId
+  const opened = await run(cli, ['plugin', 'open', plugin.pluginKey, '--panel', panel, '--json'])
+  if (opened.failed) throw new Error(`Orca could not open the ${label} panel.`)
 }
+
+/** The Portless URLs plugin's panel. */
+export const openPortlessPanel = () => openPluginPanel('portless-panel', 'Portless URLs')

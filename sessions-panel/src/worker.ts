@@ -2,7 +2,8 @@
 // Snoozes live in plugin storage under `snoozes`, keyed by workspace id.
 import type { OrcaWorkerApi } from 'orca/worker'
 import { findIcon, primePrCache, prCacheSnapshot, repoGroups, repoPrs } from './decor'
-import { openPortlessPanel, workspacePorts } from './ports'
+import { openPluginPanel, openPortlessPanel, workspacePorts } from './ports'
+import { attention, shelve } from './shelve'
 import { workspacesGit } from './gitstate'
 import type { ProjectDecor, PrsAnswer, SentBack, Snoozes, Task, TaskKind, TasksAnswer } from './protocol'
 
@@ -212,7 +213,77 @@ export async function clearSnooze(orca: OrcaWorkerApi, workspaceId: string): Pro
 }
 
 
+// ---- Status bar: how many tasks need attention; pressing it opens the panel ----------------
+
+export const STATUS_ITEM = 'tasks-status'
+const STATUS_POLL_MS = 60_000
+const STATUS_DEBOUNCE_MS = 1_500
+
+/** The status bar item for the current list: count, tone and which tasks, for the tooltip. */
+export function statusFor(answer: TasksAnswer, now: number) {
+  const wanting = shelve(answer.tasks, answer.snoozes, {}, now, answer.sentBack).active.filter((t) => attention(t))
+  const needs = wanting.filter((t) => attention(t) === 'needs').length
+  const names = wanting.map((t) => (t.kind === 'main' ? (t.project ?? t.name) : t.name))
+  if (!wanting.length) return { text: 'Tasks', tone: 'neutral' as const, tooltip: 'Nothing needs attention. Open Tasks (⌘⇧T)' }
+  const list = names.slice(0, 5).join(', ') + (names.length > 5 ? `, and ${names.length - 5} more` : '')
+  return {
+    text: `${wanting.length}`,
+    tone: needs ? ('warning' as const) : ('success' as const),
+    tooltip: `${wanting.length} need${wanting.length === 1 ? 's' : ''} attention: ${list}. Open Tasks (⌘⇧T)`
+  }
+}
+
+function startStatusBar(orca: OrcaWorkerApi): () => void {
+  let timer: ReturnType<typeof setTimeout> | null = null
+  let last = ''
+  const update = async () => {
+    try {
+      const next = statusFor(await listTasks(orca), Date.now())
+      const key = JSON.stringify(next)
+      if (key === last) return
+      last = key
+      await orca.host.call('statusBar.update', { id: STATUS_ITEM, ...next })
+    } catch (e) {
+      orca.log(`status bar: ${(e as Error).message || String(e)}`)
+    }
+  }
+  const soon = () => {
+    if (timer) clearTimeout(timer)
+    timer = setTimeout(() => void update(), STATUS_DEBOUNCE_MS)
+    unref(timer)
+  }
+  const subs = (['workspace.created', 'workspace.removed', 'workspace.changed', 'agent.status.changed'] as const).map((e) =>
+    orca.events.on(e, soon)
+  )
+  // Snoozes waking and threads leaving "touched today" change the count without an event.
+  const poll = setInterval(() => void update(), STATUS_POLL_MS)
+  unref(poll)
+  void update()
+  return () => {
+    if (timer) clearTimeout(timer)
+    clearInterval(poll)
+    for (const s of subs) s.dispose()
+  }
+}
+
+/** Timers never keep the worker's process (or a test run) alive on their own. */
+function unref(timer: unknown): void {
+  ;(timer as { unref?: () => void } | null)?.unref?.()
+}
+
+let stopStatusBar: (() => void) | null = null
+
+export function deactivate(): void {
+  stopStatusBar?.()
+  stopStatusBar = null
+}
+
 export default function activate(orca: OrcaWorkerApi): void {
+  orca.commands.register('tasks.open', async () => {
+    await openPluginPanel('sessions-panel', 'Tasks')
+    return 'Opened Tasks'
+  })
+  stopStatusBar = startStatusBar(orca)
   orca.panels.handle('tasks.list', () => listTasks(orca))
   orca.panels.handle('task.open', async ({ workspaceId }) => {
     await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId) })

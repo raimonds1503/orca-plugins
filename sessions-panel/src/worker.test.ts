@@ -26,7 +26,8 @@ test('lists worktrees, main threads and bots, not hidden projects; with status',
   assert.equal(auth.state, 'permission')
   assert.equal(auth.unread, true)
   assert.equal(auth.project, 'webshop')
-  assert.deepEqual(host.callsOf('workspace.list'), [{ includeStatus: true }])
+  // The status bar reads the list too; every read asks for agent status.
+  assert.ok(host.callsOf('workspace.list').every((c) => JSON.stringify(c) === JSON.stringify({ includeStatus: true })))
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
@@ -89,5 +90,32 @@ test('thread.sendBack stamps the time in storage; removed workspaces are dropped
   const answer = await worker.request('tasks.list')
   assert.deepEqual(Object.keys(answer.sentBack), ['w-main'])
   assert.deepEqual(Object.keys(host.data().storage.sentBack as object), ['w-main'])
+  await worker.deactivate()
+})
+
+test('status bar: count of tasks that need attention, amber when one needs you', async () => {
+  const { statusFor } = await import('./worker')
+  const base = { snoozes: {}, sentBack: {}, currentId: null, truncated: false, fetchedAt: 0 }
+  const task = (id: string, state: 'permission' | 'inactive', unread: boolean) =>
+    ({ id, kind: 'worktree' as const, name: id, project: 'p', projectId: 'p', branch: id, state, unread, lastActivityAt: 1 })
+  assert.equal(statusFor({ ...base, tasks: [task('quiet', 'inactive', false)] }, 10).text, 'Tasks')
+  const done = statusFor({ ...base, tasks: [task('v2', 'inactive', true)] }, 10)
+  assert.deepEqual([done.text, done.tone], ['1', 'success'])
+  assert.match(done.tooltip, /1 needs attention: v2/)
+  const needs = statusFor({ ...base, tasks: [task('v2', 'inactive', true), task('auth', 'permission', false)] }, 10)
+  assert.deepEqual([needs.text, needs.tone], ['2', 'warning'])
+  const snoozed = statusFor({ ...base, snoozes: { v2: 99 }, tasks: [task('v2', 'inactive', true)] }, 10)
+  assert.equal(snoozed.text, 'Tasks', 'a snoozed task does not count')
+})
+
+test('activating sets the status bar item from the list', async () => {
+  const now = Date.now()
+  const host = mockHost({ results: { 'workspace.list': workspaceList(now), 'project.list': projectList } })
+  const worker = await mountWorker(main, { host })
+  await new Promise((r) => setTimeout(r, 50))
+  const calls = host.callsOf('statusBar.update') as { id: string; text: string; tone: string }[]
+  assert.equal(calls.at(-1)?.id, 'tasks-status')
+  assert.equal(calls.at(-1)?.tone, 'warning', 'the fixture has a task waiting for permission')
+  assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })

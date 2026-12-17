@@ -154,7 +154,7 @@ function measureBleed(src: string): Promise<boolean> {
         const size = 32
         const canvas = document.createElement('canvas')
         canvas.width = canvas.height = size
-        const ctx = canvas.getContext('2d')!
+        const ctx = canvas.getContext('2d', { willReadFrequently: true })!
         ctx.drawImage(img, 0, 0, size, size)
         const corners = [[1, 1], [size - 2, 1], [1, size - 2], [size - 2, size - 2]]
         resolve(corners.every(([x, y]) => ctx.getImageData(x!, y!, 1, 1).data[3]! > 200))

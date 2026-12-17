@@ -28,6 +28,14 @@ merged, red closed), with CI checks and review. Click the PR badge to open it on
   the refresh button forces a fresh read). Needs `gh` installed and logged in; otherwise a note
   says why. Orca's plugin API has no PR data.
 
+## Shortcut and status bar
+
+- **⌘⇧T** (Ctrl+Shift+T elsewhere), or **Tasks: Open panel** in the command palette, opens the panel.
+- A **status bar item** shows how many tasks need attention (amber when one needs you, green when
+  only finished work waits, "Tasks" when nothing does); hover lists them, press opens the panel.
+  The worker keeps it current from workspace and agent events, and once a minute.
+- The plugin API cannot open a panel itself, so both go through Orca's CLI (`orca plugin open`).
+
 ## Layout
 
 - `src/worker.ts`: the only code that calls Orca (`workspace.list`, `project.list`,
