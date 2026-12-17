@@ -1,0 +1,93 @@
+// Runs src/worker.ts's activate(orca) over a mock host.
+import { assert, mockHost, mountWorker, test } from 'orca/testing'
+import { projectList, workspaceList } from './fixtures'
+import * as main from './worker'
+
+const HOUR = 3_600_000
+
+test('lists worktrees, main threads and bots, not hidden projects; with status', async () => {
+  const now = Date.now()
+  const host = mockHost({
+    results: {
+      'workspace.list': workspaceList(now),
+      'project.list': projectList,
+      'workspace.readContext': { workspaceId: 'w-api', branch: 'feat/api-pagination', displayName: 'api-pagination', terminals: [] }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  const answer = await worker.request('tasks.list')
+  assert.equal(answer.currentId, 'w-api')
+  assert.deepEqual(answer.tasks.map((s) => s.id), ['w-auth', 'w-docs', 'w-api', 'w-main', 'w-old', 'f-notes'])
+  const kinds = Object.fromEntries(answer.tasks.map((s) => [s.id, s.kind]))
+  assert.equal(kinds['w-auth'], 'worktree')
+  assert.equal(kinds['w-main'], 'main', 'the worktree in the project folder is its main thread')
+  assert.equal(kinds['f-notes'], 'bot', 'a folder with no project is a bot')
+  const auth = answer.tasks[0]!
+  assert.equal(auth.state, 'permission')
+  assert.equal(auth.unread, true)
+  assert.equal(auth.project, 'webshop')
+  assert.deepEqual(host.callsOf('workspace.list'), [{ includeStatus: true }])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('drops snoozes of removed workspaces and ones that woke', async () => {
+  const now = Date.now()
+  const host = mockHost({
+    results: { 'workspace.list': workspaceList(now), 'project.list': projectList },
+    storage: { snoozes: { 'w-old': now + HOUR, gone: now + HOUR, 'w-main': now - 1000 } }
+  })
+  const worker = await mountWorker(main, { host })
+  const answer = await worker.request('tasks.list')
+  assert.deepEqual(Object.keys(answer.snoozes), ['w-old'])
+  assert.deepEqual(Object.keys(host.data().storage.snoozes as object), ['w-old'])
+  await worker.deactivate()
+})
+
+test('keeps snoozes when the list is truncated', async () => {
+  const now = Date.now()
+  const host = mockHost({
+    results: { 'workspace.list': { ...workspaceList(now), truncated: true }, 'project.list': projectList },
+    storage: { snoozes: { gone: now + HOUR } }
+  })
+  const worker = await mountWorker(main, { host })
+  const answer = await worker.request('tasks.list')
+  assert.deepEqual(Object.keys(answer.snoozes), ['gone'])
+  await worker.deactivate()
+})
+
+test('snooze.set and snooze.clear write plugin storage', async () => {
+  const host = mockHost()
+  const worker = await mountWorker(main, { host })
+  const until = Date.now() + HOUR
+  assert.deepEqual(await worker.request('snooze.set', { workspaceId: 'w1', until }), { w1: until })
+  assert.deepEqual(host.data().storage.snoozes, { w1: until })
+  await assert.rejects(worker.request('snooze.set', { workspaceId: 'w1', until: Date.now() - 1 }), /future/)
+  assert.deepEqual(await worker.request('snooze.clear', { workspaceId: 'w1' }), {})
+  assert.deepEqual(host.data().storage.snoozes, {})
+  await worker.deactivate()
+})
+
+test('task.open opens the workspace', async () => {
+  const host = mockHost({ results: { 'workspace.open': { opened: true } } })
+  const worker = await mountWorker(main, { host })
+  assert.deepEqual(await worker.request('task.open', { workspaceId: 'w-auth' }), { opened: true })
+  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'w-auth' }])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})
+
+test('thread.sendBack stamps the time in storage; removed workspaces are dropped', async () => {
+  const now = Date.now()
+  const host = mockHost({
+    results: { 'workspace.list': workspaceList(now), 'project.list': projectList },
+    storage: { sentBack: { gone: 1 } }
+  })
+  const worker = await mountWorker(main, { host })
+  const back = await worker.request('thread.sendBack', { workspaceId: 'w-main' })
+  assert.ok(back['w-main']! >= now)
+  const answer = await worker.request('tasks.list')
+  assert.deepEqual(Object.keys(answer.sentBack), ['w-main'])
+  assert.deepEqual(Object.keys(host.data().storage.sentBack as object), ['w-main'])
+  await worker.deactivate()
+})

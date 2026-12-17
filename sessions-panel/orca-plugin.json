@@ -1,0 +1,30 @@
+{
+  "manifestVersion": 2,
+  "id": "sessions-panel",
+  "name": "Tasks",
+  "version": "0.2.0",
+  "description": "Every worktree across all projects in one right-sidebar list, with Active, Working and Snoozed shelves.",
+  "engines": {
+    "orca": ">=1.4.259"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "tasks",
+        "title": "Tasks",
+        "icon": "layers",
+        "entry": "src/panel.ts",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "agent:read" },
+    { "kind": "storage:own" }
+  ]
+}

@@ -1,0 +1,239 @@
+// The plugin's worker: the only side that may call workspace.list, project.list and workspace.open.
+// Snoozes live in plugin storage under `snoozes`, keyed by workspace id.
+import type { OrcaWorkerApi } from 'orca/worker'
+import { findIcon, primePrCache, prCacheSnapshot, repoGroups, repoPrs } from './decor'
+import { openPortlessPanel, workspacePorts } from './ports'
+import { workspacesGit } from './gitstate'
+import type { ProjectDecor, PrsAnswer, SentBack, Snoozes, Task, TaskKind, TasksAnswer } from './protocol'
+
+export const SNOOZES = 'snoozes'
+
+async function readSnoozes(orca: OrcaWorkerApi): Promise<Snoozes> {
+  const value = await orca.storage.get(SNOOZES)
+  const out: Snoozes = {}
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [id, at] of Object.entries(value)) if (typeof at === 'number') out[id] = at
+  }
+  return out
+}
+
+/** Drops snoozes that have woken, and (when the list is complete) those of removed workspaces. */
+export function pruneSnoozes(snoozes: Snoozes, now: number, existing: ReadonlySet<string> | null): Snoozes {
+  const out: Snoozes = {}
+  for (const [id, at] of Object.entries(snoozes)) {
+    if (at <= now) continue
+    if (existing && !existing.has(id)) continue
+    out[id] = at
+  }
+  return out
+}
+
+const sameKeys = (a: Snoozes, b: Snoozes) =>
+  Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => b[k] === a[k])
+
+const normPath = (p: string) => p.replace(/[\\/]+$/, '')
+
+/** A repo's main checkout: the worktree that lives in the project's own folder. */
+export function isMainCheckout(
+  ws: { kind: string; path: string; projectId?: string | null },
+  roots: ReadonlyMap<string, string>
+): boolean {
+  if (ws.kind !== 'worktree' || !ws.projectId) return false
+  const root = roots.get(ws.projectId)
+  return root !== undefined && root === normPath(ws.path)
+}
+
+/** A main checkout or a folder project's folder is a main thread; a folder with no project is a bot. */
+export function taskKind(ws: { kind: string; path: string; projectId?: string | null }, roots: ReadonlyMap<string, string>): TaskKind {
+  if (ws.kind === 'folder') return ws.projectId ? 'main' : 'bot'
+  return isMainCheckout(ws, roots) ? 'main' : 'worktree'
+}
+
+export const SENT_BACK = 'sentBack'
+
+async function readSentBack(orca: OrcaWorkerApi): Promise<SentBack> {
+  const value = await orca.storage.get(SENT_BACK)
+  const out: SentBack = {}
+  if (value && typeof value === 'object' && !Array.isArray(value)) {
+    for (const [id, at] of Object.entries(value)) if (typeof at === 'number') out[id] = at
+  }
+  return out
+}
+
+export async function sendBack(orca: OrcaWorkerApi, workspaceId: string): Promise<SentBack> {
+  requireId(workspaceId)
+  const all = { ...(await readSentBack(orca)), [workspaceId]: Date.now() }
+  await orca.storage.set(SENT_BACK, all)
+  return all
+}
+
+export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
+  const [{ workspaces, truncated }, { projects }, context] = await Promise.all([
+    orca.host.call('workspace.list', { includeStatus: true }),
+    orca.host.call('project.list', {}),
+    orca.host.call('workspace.readContext', {}).catch(() => null)
+  ])
+  const hidden = new Set(projects.filter((p) => p.hidden).map((p) => p.id))
+  const names = new Map(projects.map((p) => [p.id, p.name]))
+  const roots = new Map(projects.map((p) => [p.id, normPath(p.path)]))
+
+  const tasks: Task[] = []
+  const paths = new Map<string, string>()
+  for (const ws of workspaces) {
+    if (ws.projectId && hidden.has(ws.projectId)) continue
+    // Only this machine's folders can hold a local dev server.
+    if (!ws.hostId || ws.hostId === 'local') paths.set(ws.id, ws.path)
+    tasks.push({
+      id: ws.id,
+      kind: taskKind(ws, roots),
+      name: ws.name,
+      project: ws.project ?? (ws.projectId ? (names.get(ws.projectId) ?? null) : null),
+      projectId: ws.projectId ?? null,
+      branch: ws.branch,
+      state: ws.status?.state ?? null,
+      unread: ws.status?.unread ?? false,
+      lastActivityAt: ws.status?.lastActivityAt ?? null
+    })
+  }
+
+  lastKinds = tasks.map((t) => ({ id: t.id, kind: t.kind }))
+  lastIndex = {
+    paths: tasks.map((t) => ({ id: t.id, path: paths.get(t.id) ?? '' })).filter((t) => t.path),
+    // PRs are looked up for feature worktrees only; a main branch's PRs are not about one task.
+    tasks: tasks.map((t) => ({ id: t.id, projectId: t.projectId, branch: t.kind === 'worktree' ? t.branch : null })),
+    roots: new Map(projects.filter((p) => !p.hostId || p.hostId === 'local').map((p) => [p.id, p.path]))
+  }
+
+  const now = Date.now()
+  const stored = await readSnoozes(orca)
+  // A truncated list may miss live workspaces, so only drop removed ones from a full list.
+  const snoozes = pruneSnoozes(stored, now, truncated ? null : new Set(workspaces.map((w) => w.id)))
+  if (!sameKeys(stored, snoozes)) await orca.storage.set(SNOOZES, snoozes)
+  const storedBack = await readSentBack(orca)
+  const sentBackNow = truncated ? storedBack : pruneSnoozes(storedBack, -Infinity, new Set(workspaces.map((w) => w.id)))
+  if (!sameKeys(storedBack, sentBackNow)) await orca.storage.set(SENT_BACK, sentBackNow)
+
+  return { tasks, snoozes, sentBack: sentBackNow, currentId: context?.workspaceId ?? null, truncated, fetchedAt: now }
+}
+
+/** What the last list held, so icons and PRs need no second workspace.list. */
+/** Each listed task's kind, for picking which ones have git state. */
+let lastKinds: { id: string; kind: string }[] = []
+
+let lastIndex: {
+  tasks: { id: string; projectId: string | null; branch: string | null }[]
+  roots: Map<string, string>
+  /** Local workspace folders, for matching portless routes. */
+  paths: { id: string; path: string }[]
+} | null = null
+
+async function index(orca: OrcaWorkerApi) {
+  if (!lastIndex) await listTasks(orca)
+  return lastIndex!
+}
+
+const iconCache = new Map<string, string | null>()
+
+/** Icons (local projects only: read from disk) and sidebar groups for the projects that have tasks. */
+export async function projectDecor(orca: OrcaWorkerApi): Promise<ProjectDecor> {
+  const { tasks, roots } = await index(orca)
+  const ids = [...new Set(tasks.map((t) => t.projectId).filter((p): p is string => !!p))]
+  const icons: ProjectDecor['icons'] = {}
+  for (const id of ids) {
+    const root = roots.get(id)
+    if (!root) continue
+    if (!iconCache.has(root)) iconCache.set(root, await findIcon(root).catch(() => null))
+    icons[id] = iconCache.get(root) ?? null
+  }
+  const groups: ProjectDecor['groups'] = {}
+  const known = await repoGroups().catch(() => new Map<string, string | null>())
+  for (const id of ids) if (known.has(id)) groups[id] = known.get(id) ?? null
+  return { icons, groups }
+}
+
+const PR_CACHE = 'prCache'
+let prCachePrimed = false
+
+/** Each task's PR, matched by branch in its project's repo; `stale` projects are read again. */
+export async function taskPrs(orca: OrcaWorkerApi, force = false, stale: readonly string[] = []): Promise<PrsAnswer> {
+  if (!prCachePrimed) {
+    // The worker stops when idle; the stored cache keeps a 30-minute cache from being thrown away.
+    primePrCache(await orca.storage.get(PR_CACHE).catch(() => null))
+    prCachePrimed = true
+  }
+  const before = JSON.stringify(prCacheSnapshot())
+  const { tasks, roots } = await index(orca)
+  const byProject = new Map<string, typeof tasks>()
+  for (const t of tasks) {
+    if (!t.projectId || !t.branch || !roots.has(t.projectId)) continue
+    byProject.set(t.projectId, [...(byProject.get(t.projectId) ?? []), t])
+  }
+  const prs: PrsAnswer['prs'] = {}
+  let error: string | null = null
+  await Promise.all(
+    [...byProject].map(async ([projectId, list]) => {
+      try {
+        const map = await repoPrs(roots.get(projectId)!, force || stale.includes(projectId))
+        for (const t of list) {
+          const pr = map.get(t.branch!)
+          if (pr) prs[t.id] = pr
+        }
+      } catch (e) {
+        error ??= (e as Error).message || String(e)
+      }
+    })
+  )
+  const after = prCacheSnapshot()
+  if (JSON.stringify(after) !== before) await orca.storage.set(PR_CACHE, after as never).catch(() => {})
+  return { prs, error }
+}
+
+function requireId(id: unknown, what = 'workspaceId'): string {
+  if (typeof id !== 'string' || !id) throw new Error(`Missing ${what}.`)
+  return id
+}
+
+export async function setSnooze(orca: OrcaWorkerApi, workspaceId: string, until: number): Promise<Snoozes> {
+  requireId(workspaceId)
+  if (typeof until !== 'number' || !Number.isFinite(until) || until <= Date.now()) {
+    throw new Error('The wake time must be in the future.')
+  }
+  const snoozes = { ...(await readSnoozes(orca)), [workspaceId]: until }
+  await orca.storage.set(SNOOZES, snoozes)
+  return snoozes
+}
+
+export async function clearSnooze(orca: OrcaWorkerApi, workspaceId: string): Promise<Snoozes> {
+  requireId(workspaceId)
+  const snoozes = await readSnoozes(orca)
+  delete snoozes[workspaceId]
+  await orca.storage.set(SNOOZES, snoozes)
+  return snoozes
+}
+
+
+export default function activate(orca: OrcaWorkerApi): void {
+  orca.panels.handle('tasks.list', () => listTasks(orca))
+  orca.panels.handle('task.open', async ({ workspaceId }) => {
+    await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId) })
+    return { opened: true }
+  })
+  orca.panels.handle('projects.decor', () => projectDecor(orca))
+  orca.panels.handle('tasks.prs', (input) => taskPrs(orca, !!input?.force, input?.stale ?? []))
+  orca.panels.handle('snooze.set', ({ workspaceId, until }) => setSnooze(orca, workspaceId, until))
+  orca.panels.handle('tasks.git', async (input) => {
+    const { paths } = await index(orca)
+    // Bots are plain folders; git state is for worktrees and main threads.
+    const gitIds = new Set(lastKinds.filter((t) => t.kind !== 'bot').map((t) => t.id))
+    return workspacesGit(paths.filter((p) => gitIds.has(p.id)), new Set(input?.stale ?? []))
+  })
+  orca.panels.handle('tasks.ports', async () => workspacePorts((await index(orca)).paths))
+  orca.panels.handle('task.showPorts', async ({ workspaceId }) => {
+    // The portless panel lists the focused workspace's routes, so show this workspace first.
+    await orca.host.call('workspace.open', { workspaceId: requireId(workspaceId) })
+    await openPortlessPanel()
+    return { opened: true }
+  })
+  orca.panels.handle('thread.sendBack', ({ workspaceId }) => sendBack(orca, workspaceId))
+  orca.panels.handle('snooze.clear', ({ workspaceId }) => clearSnooze(orca, workspaceId))
+}
