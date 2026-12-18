@@ -69,6 +69,26 @@ export async function sendBack(orca: OrcaWorkerApi, workspaceId: string): Promis
   return all
 }
 
+/** Each task's unread flag at the last list, to notice a new unread reply. */
+let lastUnread = new Map<string, boolean>()
+
+/**
+ * Ends a send-back (or bot dismissal) once the thread has new activity. Orca's lastActivityAt does
+ * not move for work done in a chat window, so the signs are its state: an agent working there,
+ * one waiting for you, or an unread reply it did not have at the last list.
+ */
+export function endSentBack(sentBack: SentBack, tasks: readonly Task[], prevUnread: ReadonlyMap<string, boolean>): SentBack {
+  const out: SentBack = {}
+  const byId = new Map(tasks.map((t) => [t.id, t]))
+  for (const [id, at] of Object.entries(sentBack)) {
+    const t = byId.get(id)
+    const newReply = !!t?.unread && prevUnread.get(id) === false
+    if (t && (t.state === 'working' || t.state === 'permission' || newReply)) continue
+    out[id] = at
+  }
+  return out
+}
+
 export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
   const [{ workspaces, truncated }, { projects }, context] = await Promise.all([
     orca.host.call('workspace.list', { includeStatus: true }),
@@ -112,7 +132,9 @@ export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
   const snoozes = pruneSnoozes(stored, now, truncated ? null : new Set(workspaces.map((w) => w.id)))
   if (!sameKeys(stored, snoozes)) await orca.storage.set(SNOOZES, snoozes)
   const storedBack = await readSentBack(orca)
-  const sentBackNow = truncated ? storedBack : pruneSnoozes(storedBack, -Infinity, new Set(workspaces.map((w) => w.id)))
+  const kept = truncated ? storedBack : pruneSnoozes(storedBack, -Infinity, new Set(workspaces.map((w) => w.id)))
+  const sentBackNow = endSentBack(kept, tasks, lastUnread)
+  lastUnread = new Map(tasks.map((t) => [t.id, t.unread]))
   if (!sameKeys(storedBack, sentBackNow)) await orca.storage.set(SENT_BACK, sentBackNow)
 
   return { tasks, snoozes, sentBack: sentBackNow, currentId: context?.workspaceId ?? null, truncated, fetchedAt: now }

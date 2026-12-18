@@ -119,3 +119,13 @@ test('activating sets the status bar item from the list', async () => {
   assert.deepEqual(worker.refusals, [])
   await worker.deactivate()
 })
+
+test('a send-back ends when the thread works again, needs you, or gets a new unread reply', async () => {
+  const { endSentBack } = await import('./worker')
+  const t = (id: string, state: 'working' | 'permission' | 'inactive', unread: boolean) =>
+    ({ id, kind: 'main' as const, name: 'main', project: 'p', projectId: 'p', branch: 'main', state, unread, lastActivityAt: 1 })
+  const back = { busy: 5, needs: 5, replied: 5, read: 5, quiet: 5 }
+  const prev = new Map([['replied', false], ['read', true], ['quiet', false]])
+  const out = endSentBack(back, [t('busy', 'working', false), t('needs', 'permission', false), t('replied', 'inactive', true), t('read', 'inactive', true), t('quiet', 'inactive', false)], prev)
+  assert.deepEqual(Object.keys(out).sort(), ['quiet', 'read'], 'an unread reply that was already there when sent back keeps it home')
+})
