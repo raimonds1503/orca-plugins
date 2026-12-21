@@ -66,6 +66,7 @@ export const icons = {
   globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
   home: svg('<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   bot: svg('<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>'),
+  terminal: svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
   back: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
   sun: svg(
     '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>'
@@ -399,7 +400,11 @@ export function menuHtml(
   const back = sendBackTo
     ? `<button class="mi send-back" role="menuitem" data-send-back>${icons.back}<span>${esc(sendBackTo)}</span></button><div class="menu-sep"></div>`
     : ''
-  return `<div class="menu-title">${icons.moon}<span>Snooze <b>${esc(title(t))}</b></span></div>
+  const dev =
+    t.kind === 'bot'
+      ? ''
+      : `<button class="mi" role="menuitem" data-start-dev>${icons.terminal}<span>Start dev server</span><span class="hint">dev.sh</span></button><div class="menu-sep"></div>`
+  return `${dev}<div class="menu-title">${icons.moon}<span>Snooze <b>${esc(title(t))}</b></span></div>
 ${back}${presets}
 ${forever}
 <div class="menu-sep"></div>

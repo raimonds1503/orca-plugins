@@ -77,6 +77,15 @@ let lastUnread = new Map<string, boolean>()
  * not move for work done in a chat window, so the signs are its state: an agent working there,
  * one waiting for you, or an unread reply it did not have at the last list.
  */
+export const DEV_COMMAND = 'sh "$HOME/.local/bin/dev.sh"'
+
+export async function startDev(orca: OrcaWorkerApi, workspaceId: string): Promise<{ terminalId: string; focused: boolean }> {
+  await orca.host.call('workspace.open', { workspaceId })
+  const { terminalId } = await orca.host.call('terminal.create', { workspaceId, title: 'dev', command: DEV_COMMAND })
+  const { focused } = await orca.host.call('terminal.focus', { terminalId })
+  return { terminalId, focused }
+}
+
 export function endSentBack(sentBack: SentBack, tasks: readonly Task[], prevUnread: ReadonlyMap<string, boolean>): SentBack {
   const out: SentBack = {}
   const byId = new Map(tasks.map((t) => [t.id, t]))
@@ -334,6 +343,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     await openPortlessPanel()
     return { opened: true }
   })
+  orca.panels.handle('task.startDev', ({ workspaceId }) => startDev(orca, requireId(workspaceId)))
   orca.panels.handle('thread.sendBack', ({ workspaceId }) => sendBack(orca, workspaceId))
   orca.panels.handle('snooze.clear', ({ workspaceId }) => clearSnooze(orca, workspaceId))
 }

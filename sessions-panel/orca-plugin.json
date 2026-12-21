@@ -64,6 +64,9 @@
       "kind": "workspace:write"
     },
     {
+      "kind": "terminal:send"
+    },
+    {
       "kind": "agent:read"
     },
     {

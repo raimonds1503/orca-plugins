@@ -129,3 +129,20 @@ test('a send-back ends when the thread works again, needs you, or gets a new unr
   const out = endSentBack(back, [t('busy', 'working', false), t('needs', 'permission', false), t('replied', 'inactive', true), t('read', 'inactive', true), t('quiet', 'inactive', false)], prev)
   assert.deepEqual(Object.keys(out).sort(), ['quiet', 'read'], 'an unread reply that was already there when sent back keeps it home')
 })
+
+test('task.startDev opens the workspace and runs dev.sh in a focused "dev" terminal', async () => {
+  const host = mockHost({
+    results: {
+      'workspace.open': { opened: true },
+      'terminal.create': { terminalId: 't-1' },
+      'terminal.focus': { focused: true }
+    }
+  })
+  const worker = await mountWorker(main, { host })
+  assert.deepEqual(await worker.request('task.startDev', { workspaceId: 'w-auth' }), { terminalId: 't-1', focused: true })
+  assert.deepEqual(host.callsOf('workspace.open'), [{ workspaceId: 'w-auth' }])
+  assert.deepEqual(host.callsOf('terminal.create'), [{ workspaceId: 'w-auth', title: 'dev', command: main.DEV_COMMAND }])
+  assert.deepEqual(host.callsOf('terminal.focus'), [{ terminalId: 't-1' }])
+  assert.deepEqual(worker.refusals, [])
+  await worker.deactivate()
+})

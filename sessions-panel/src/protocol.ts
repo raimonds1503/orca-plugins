@@ -22,6 +22,8 @@ declare module 'orca' {
     'tasks.jira': { input: { stale?: string[] }; output: Record<string, JiraInfo> }
     /** Opens the workspace in Orca and shows the Portless URLs plugin's panel for it. */
     'task.showPorts': { input: { workspaceId: string }; output: { opened: boolean } }
+    /** Opens the workspace and runs ~/.local/bin/dev.sh in a new "dev" terminal, then focuses it. */
+    'task.startDev': { input: { workspaceId: string }; output: { terminalId: string; focused: boolean } }
     /** Snoozes a workspace until `until` (ms since epoch); answers every snooze. */
     'snooze.set': { input: { workspaceId: string; until: number }; output: Snoozes }
     /** Wakes a workspace now; answers every snooze. */

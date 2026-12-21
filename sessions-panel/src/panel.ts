@@ -465,6 +465,14 @@ menu.addEventListener('click', (event) => {
     })
     return
   }
+  if (target.closest('[data-start-dev]')) {
+    closeMenu()
+    void orca.plugin.request('task.startDev', { workspaceId: id }).catch((e) => {
+      state.error = `Could not start the dev server: ${errorText(e)}`
+      draw()
+    })
+    return
+  }
   const preset = target.closest<HTMLElement>('[data-snooze]')
   if (preset) return void snooze(id, Number(preset.dataset.snooze))
   if (target.closest('[data-unsnooze]')) return void unsnooze(id)

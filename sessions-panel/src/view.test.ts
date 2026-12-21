@@ -189,3 +189,8 @@ test('Jira badge: key and status, coloured by category, opens the ticket', () =>
   assert.match(html, /jira-key">FH-1121<[\s\S]*jira-status">Waiting \/ Staging/)
   assert.match(jiraHtml({ key: 'KN-290', title: 'KN-290 Refunds', url: 'u', status: null }), /jira-unknown[\s\S]*title="KN-290 · Refunds"/)
 })
+
+test('the menu offers to start the dev server, except for bots', () => {
+  assert.match(menuHtml(t('a'), NOW, undefined, null), /data-start-dev>[\s\S]*Start dev server/)
+  assert.ok(!menuHtml(t('b', { kind: 'bot' }), NOW, undefined, null).includes('data-start-dev'))
+})
