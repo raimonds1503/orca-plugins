@@ -1,6 +1,6 @@
 // Pure HTML rendering for the Tasks panel: state in, markup out. src/panel.ts puts it on the page
 // and wires the clicks; tests read the strings in Node.
-import { FOREVER, type GitState, type JiraInfo, type PrInfo, type ProjectIcon, type SentBack, type Task, type TaskPorts, type TasksAnswer, type Snoozes } from './protocol'
+import { FOREVER, type GitState, type JiraInfo, type PrInfo, type ProjectIcon, type SentBack, type Task, type TaskPorts, type TasksAnswer, type StageDef, type TaskStage, type Snoozes } from './protocol'
 import { attention, shelve, statusPill, type WorkTracker } from './shelve'
 import { formatDay, formatWake, snoozePresets } from './time'
 
@@ -33,6 +33,9 @@ export type ViewState = {
   jira: Record<string, JiraInfo>
   /** Why PRs could not be read (gh missing or not logged in), or null. */
   prError: string | null
+  stages: Record<string, TaskStage>
+  stagePicked: Record<string, number>
+  statuses: StageDef[]
 }
 
 export function esc(text: string): string {
@@ -66,6 +69,8 @@ export const icons = {
   globe: svg('<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>'),
   home: svg('<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
   bot: svg('<path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/>'),
+  flag: svg('<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>'),
+  note: svg('<path d="M13.4 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7.4"/><path d="M2 6h4"/><path d="M2 10h4"/><path d="M2 14h4"/><path d="M2 18h4"/><path d="M21.378 5.626a1 1 0 1 0-3.004-3.004l-5.01 5.012a2 2 0 0 0-.506.854l-.837 2.87a.5.5 0 0 0 .62.62l2.87-.837a2 2 0 0 0 .854-.506z"/>'),
   terminal: svg('<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'),
   back: svg('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 5.5 5.5a5.5 5.5 0 0 1-5.5 5.5H11"/>'),
   sun: svg(
@@ -261,6 +266,99 @@ export function wakeLabel(at: number, now: number): string {
   return at >= FOREVER ? 'Forever' : formatWake(at, now)
 }
 
+const DEFAULT_STATUS = 'in-progress'
+
+const STATUS_COLORS: Record<string, string> = {
+  neutral: 'var(--muted)',
+  blue: '#3b82f6',
+  sky: '#0ea5e9',
+  violet: '#8b5cf6',
+  amber: '#f59e0b',
+  emerald: '#10b981',
+  rose: '#f43f5e',
+  zinc: '#8e8e96',
+  'conductor-done': '#c7a594',
+  'conductor-review': '#16a34a',
+  'conductor-progress': '#d4a300'
+}
+
+const lucide = (body: string) => svg(body, 'icon stage-icon')
+const small = (body: string) => `<svg class="icon stage-icon" viewBox="0 0 12 12" fill="none" aria-hidden="true">${body}</svg>`
+const RING = '<circle cx="12" cy="12" r="10"/>'
+const SMALL_RING = '<circle cx="6" cy="6" r="4.9" stroke="currentColor" stroke-width="1.45"/>'
+const CHECK_FILLED = small('<circle cx="6" cy="6" r="5.1" fill="currentColor"/><path d="M4 6.05 5.25 7.25 8.05 4.7" stroke="white" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>')
+const CHECK_RING = small(`${SMALL_RING}<path d="M4.15 6.05 5.25 7.05 7.7 4.75" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"/>`)
+const PROGRESS_RING = small(`${SMALL_RING}<path d="M6 3.75v2.7" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"/>`)
+
+const STATUS_ICONS: Record<string, string> = {
+  circle: lucide(RING),
+  'circle-dot': lucide(`${RING}<circle cx="12" cy="12" r="1"/>`),
+  'circle-progress': PROGRESS_RING,
+  'circle-dashed': lucide(
+    '<path d="M10.1 2.182a10 10 0 0 1 3.8 0"/><path d="M13.9 21.818a10 10 0 0 1-3.8 0"/><path d="M17.609 3.721a10 10 0 0 1 2.69 2.7"/><path d="M2.182 13.9a10 10 0 0 1 0-3.8"/><path d="M20.279 17.609a10 10 0 0 1-2.7 2.69"/><path d="M21.818 10.1a10 10 0 0 1 0 3.8"/><path d="M3.721 6.391a10 10 0 0 1 2.7-2.69"/><path d="M6.391 20.279a10 10 0 0 1-2.69-2.7"/>'
+  ),
+  'circle-ellipsis': lucide(`${RING}<path d="M17 12h.01"/><path d="M12 12h.01"/><path d="M7 12h.01"/>`),
+  'git-pull-request': CHECK_RING,
+  timer: lucide('<line x1="10" x2="14" y1="2" y2="2"/><line x1="12" x2="15" y1="14" y2="11"/><circle cx="12" cy="14" r="8"/>'),
+  flag: lucide('<path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/>'),
+  'circle-alert': lucide(`${RING}<line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>`),
+  'circle-pause': lucide(`${RING}<line x1="10" x2="10" y1="15" y2="9"/><line x1="14" x2="14" y1="15" y2="9"/>`),
+  'circle-play': lucide(`<path d="M9 9.003a1 1 0 0 1 1.517-.859l4.997 2.997a1 1 0 0 1 0 1.718l-4.997 2.997A1 1 0 0 1 9 14.996z"/>${RING}`),
+  'circle-check': CHECK_FILLED,
+  ban: lucide(`${RING}<path d="M4.929 4.929 19.07 19.071"/>`),
+  'conductor-done': CHECK_FILLED,
+  'conductor-review': CHECK_RING,
+  'conductor-progress': PROGRESS_RING
+}
+
+const stageIcon = (def: StageDef) => STATUS_ICONS[def.icon] ?? STATUS_ICONS.circle!
+
+type StageView = Pick<ViewState, 'stages' | 'stagePicked' | 'prs' | 'statuses'>
+
+export function stageDef(status: string, statuses: readonly StageDef[]): StageDef {
+  return statuses.find((s) => s.id === status) ?? { id: status, label: status.replace(/[-_]+/g, ' ').replace(/^./, (c) => c.toUpperCase()), color: 'neutral', icon: 'circle' }
+}
+
+const stageColor = (def: StageDef) => STATUS_COLORS[def.color] ?? (/^#[0-9a-f]{3,8}$/i.test(def.color) ? def.color : 'var(--teal)')
+
+export function suggestedStage(stage: TaskStage | undefined, picked: boolean, pr: PrInfo | undefined, statuses: readonly StageDef[]): string | null {
+  if (!stage || picked || stage.status !== DEFAULT_STATUS) return null
+  const next = pr?.state === 'merged' ? 'completed' : pr?.state === 'open' ? 'in-review' : null
+  return next && statuses.some((s) => s.id === next) ? next : null
+}
+
+export function stageHtml(t: Task, s: StageView): string {
+  const stage = s.stages[t.id]
+  if (!stage) return ''
+  const current = stageDef(stage.status, s.statuses)
+  const pill =
+    stage.status === DEFAULT_STATUS
+      ? ''
+      : `<button class="stage" style="--stage:${stageColor(current)}" data-stage-menu="${esc(t.id)}" title="${esc(`Orca status: ${current.label}. Press to change it.`)}">${stageIcon(current)}${esc(current.label)}</button>`
+  const next = suggestedStage(stage, !!s.stagePicked[t.id], s.prs[t.id], s.statuses)
+  if (!next) return pill
+  const def = stageDef(next, s.statuses)
+  return `${pill}<button class="stage stage-suggest" style="--stage:${stageColor(def)}" data-stage-suggest="${esc(next)}" title="${esc(`Suggested from its PR. Press to set Orca's status to ${def.label}.`)}">${stageIcon(def)}${esc(def.label)}?</button>`
+}
+
+export function stageMenuHtml(t: Task, stage: TaskStage, statuses: readonly StageDef[]): string {
+  const list = statuses.some((d) => d.id === stage.status) ? statuses : [...statuses, stageDef(stage.status, statuses)]
+  const items = list
+    .map(
+      (d) =>
+        `<button class="mi stage-mi${d.id === stage.status ? ' on' : ''}" style="--stage:${stageColor(d)}" role="menuitemradio" aria-checked="${d.id === stage.status}" data-set-stage="${esc(d.id)}">${stageIcon(d)}<span>${esc(d.label)}</span>${d.id === stage.status ? icons.check : ''}</button>`
+    )
+    .join('')
+  return `<div class="menu-title">${icons.flag}<span>Status of <b>${esc(title(t))}</b></span></div>${items}`
+}
+
+export function noteHtml(t: Task, s: StageView): string {
+  const pill = stageHtml(t, s)
+  const note = s.stages[t.id]?.comment.trim()
+  if (!pill && !note) return ''
+  return `<div class="task-note">${pill || icons.note}${note ? `<span class="note-text" title="${esc(note)}">${esc(note)}</span><button class="note-clear" data-note-clear aria-label="Clear note" title="Clear note">${icons.x}</button>` : ''}</div>`
+}
+
 function pillHtml(t: Task): string {
   const pill = statusPill(t)
   return pill ? `<span class="pill tone-${pill.tone}">${esc(pill.label)}</span>` : ''
@@ -298,6 +396,7 @@ export function rowHtml(t: Task, s: ViewState, now: number, wakeAt?: number): st
   <div class="main">
     <div class="line1"><span class="name" title="${esc(title(t))}">${esc(title(t))}</span>${wakeAt === undefined ? pillHtml(t) : ''}</div>
     <div class="line2"><span class="meta">${meta}</span>${jiraHtml(s.jira[t.id])}${gitHtml(s.git[t.id])}${portsHtml(t.id, s.ports[t.id])}${prHtml(s.prs[t.id])}</div>
+    ${noteHtml(t, s)}
   </div>
   <div class="aside">${aside}${moreButton(t)}</div>
 </div>`
@@ -387,7 +486,9 @@ export function menuHtml(
   now: number,
   wakeAt: number | undefined,
   customError: string | null,
-  sendBackTo: string | null = null
+  sendBackTo: string | null = null,
+  stage: TaskStage | null = null,
+  statuses: readonly StageDef[] = []
 ): string {
   const presets = snoozePresets(now)
     .map(
@@ -404,7 +505,18 @@ export function menuHtml(
     t.kind === 'bot'
       ? ''
       : `<button class="mi" role="menuitem" data-start-dev>${icons.terminal}<span>Start dev server</span><span class="hint">dev.sh</span></button><div class="menu-sep"></div>`
-  return `${dev}<div class="menu-title">${icons.moon}<span>Snooze <b>${esc(title(t))}</b></span></div>
+  const stageSection = stage
+    ? `<div class="menu-title">${icons.flag}<span>Status</span></div>
+<div class="stage-chips">${[...statuses, ...(statuses.some((d) => d.id === stage.status) ? [] : [stageDef(stage.status, statuses)])]
+        .map((d) => `<button class="chip${d.id === stage.status ? ' on' : ''}" style="--stage:${stageColor(d)}" role="menuitemradio" aria-checked="${d.id === stage.status}" data-set-stage="${esc(d.id)}">${stageIcon(d)}${esc(d.label)}</button>`)
+        .join('')}</div>
+<form class="custom note-form" data-note>
+  <input type="text" name="note" aria-label="Note" placeholder="Note: what does it need?" value="${esc(stage.comment)}" maxlength="200" />
+  <button type="submit" class="btn">Save</button>${stage.comment ? '<button type="button" class="btn ghost" data-note-clear>Clear</button>' : ''}
+</form>
+<div class="menu-sep"></div>`
+    : ''
+  return `${dev}${stageSection}<div class="menu-title">${icons.moon}<span>Snooze <b>${esc(title(t))}</b></span></div>
 ${back}${presets}
 ${forever}
 <div class="menu-sep"></div>

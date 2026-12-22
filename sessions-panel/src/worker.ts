@@ -6,7 +6,8 @@ import { openPluginPanel, openPortlessPanel, workspacePorts } from './ports'
 import { attention, shelve } from './shelve'
 import { workspacesGit } from './gitstate'
 import { workspacesJira } from './jira'
-import type { ProjectDecor, PrsAnswer, SentBack, Snoozes, Task, TaskKind, TasksAnswer } from './protocol'
+import { orcaStatuses, setStage, workspacesStages } from './stage'
+import type { ProjectDecor, PrsAnswer, SentBack, Snoozes, StageChange, StagesAnswer, Task, TaskKind, TasksAnswer } from './protocol'
 
 export const SNOOZES = 'snoozes'
 
@@ -52,10 +53,24 @@ export function taskKind(ws: { kind: string; path: string; projectId?: string | 
 }
 
 export const SENT_BACK = 'sentBack'
+export const STAGE_PICKED = 'stagePicked'
 
-async function readSentBack(orca: OrcaWorkerApi): Promise<SentBack> {
-  const value = await orca.storage.get(SENT_BACK)
-  const out: SentBack = {}
+async function stagesAnswer(orca: OrcaWorkerApi): Promise<StagesAnswer> {
+  const [stages, picked, statuses] = await Promise.all([workspacesStages(), readTimes(orca, STAGE_PICKED), orcaStatuses()])
+  return { stages, picked, statuses }
+}
+
+export async function changeStage(orca: OrcaWorkerApi, workspaceId: string, change: StageChange): Promise<StagesAnswer> {
+  await setStage(workspaceId, change)
+  if (change.status !== undefined) {
+    await orca.storage.set(STAGE_PICKED, { ...(await readTimes(orca, STAGE_PICKED)), [workspaceId]: Date.now() })
+  }
+  return stagesAnswer(orca)
+}
+
+async function readTimes(orca: OrcaWorkerApi, key: string): Promise<Record<string, number>> {
+  const value = await orca.storage.get(key)
+  const out: Record<string, number> = {}
   if (value && typeof value === 'object' && !Array.isArray(value)) {
     for (const [id, at] of Object.entries(value)) if (typeof at === 'number') out[id] = at
   }
@@ -64,7 +79,7 @@ async function readSentBack(orca: OrcaWorkerApi): Promise<SentBack> {
 
 export async function sendBack(orca: OrcaWorkerApi, workspaceId: string): Promise<SentBack> {
   requireId(workspaceId)
-  const all = { ...(await readSentBack(orca)), [workspaceId]: Date.now() }
+  const all = { ...(await readTimes(orca, SENT_BACK)), [workspaceId]: Date.now() }
   await orca.storage.set(SENT_BACK, all)
   return all
 }
@@ -140,7 +155,7 @@ export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
   // A truncated list may miss live workspaces, so only drop removed ones from a full list.
   const snoozes = pruneSnoozes(stored, now, truncated ? null : new Set(workspaces.map((w) => w.id)))
   if (!sameKeys(stored, snoozes)) await orca.storage.set(SNOOZES, snoozes)
-  const storedBack = await readSentBack(orca)
+  const storedBack = await readTimes(orca, SENT_BACK)
   const kept = truncated ? storedBack : pruneSnoozes(storedBack, -Infinity, new Set(workspaces.map((w) => w.id)))
   const sentBackNow = endSentBack(kept, tasks, lastUnread)
   lastUnread = new Map(tasks.map((t) => [t.id, t.unread]))
@@ -344,6 +359,8 @@ export default function activate(orca: OrcaWorkerApi): void {
     return { opened: true }
   })
   orca.panels.handle('task.startDev', ({ workspaceId }) => startDev(orca, requireId(workspaceId)))
+  orca.panels.handle('tasks.stages', () => stagesAnswer(orca))
+  orca.panels.handle('task.setStage', ({ workspaceId, status, comment }) => changeStage(orca, requireId(workspaceId), { status, comment }))
   orca.panels.handle('thread.sendBack', ({ workspaceId }) => sendBack(orca, workspaceId))
   orca.panels.handle('snooze.clear', ({ workspaceId }) => clearSnooze(orca, workspaceId))
 }

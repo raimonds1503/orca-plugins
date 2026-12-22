@@ -1,7 +1,7 @@
 import { assert, test } from 'orca/testing'
 import type { Task } from './protocol'
-import { FOREVER } from './protocol'
-import { ago, branchLabel, dotKind, esc, gitHtml, jiraHtml, hue, menuHtml, portsMenuHtml, prHtml, renderPanel, type ViewState } from './view'
+import { DEFAULT_STATUSES, FOREVER } from './protocol'
+import { ago, branchLabel, dotKind, esc, gitHtml, jiraHtml, hue, menuHtml, portsMenuHtml, prHtml, renderPanel, stageMenuHtml, type ViewState } from './view'
 
 const NOW = new Date(2026, 11, 17, 16, 30).getTime()
 const MIN = 60_000
@@ -13,7 +13,7 @@ const t = (id: string, over: Partial<Task> = {}): Task => ({
 function view(tasks: Task[], over: Partial<ViewState> = {}): ViewState {
   return {
     answer: { tasks, snoozes: {}, sentBack: {}, currentId: null, truncated: false, fetchedAt: NOW },
-    error: null, loading: false, snoozes: {}, sentBack: {}, tracker: {}, workingOpen: true, snoozedOpen: false, mainsOpen: false, currentId: null, menuFor: null, icons: {}, groups: {}, prs: {}, ports: {}, git: {}, jira: {}, prError: null,
+    error: null, loading: false, snoozes: {}, sentBack: {}, tracker: {}, workingOpen: true, snoozedOpen: false, mainsOpen: false, currentId: null, menuFor: null, icons: {}, groups: {}, prs: {}, ports: {}, git: {}, jira: {}, prError: null, stages: {}, stagePicked: {}, statuses: DEFAULT_STATUSES,
     ...over
   }
 }
@@ -193,4 +193,53 @@ test('Jira badge: key and status, coloured by category, opens the ticket', () =>
 test('the menu offers to start the dev server, except for bots', () => {
   assert.match(menuHtml(t('a'), NOW, undefined, null), /data-start-dev>[\s\S]*Start dev server/)
   assert.ok(!menuHtml(t('b', { kind: 'bot' }), NOW, undefined, null).includes('data-start-dev'))
+})
+
+test('a row shows its Orca status, and suggests one from its PR while the status is the default', () => {
+  const tasks = [t('idea'), t('pr'), t('picked'), t('merged')]
+  const html = renderPanel(
+    view(tasks, {
+      stages: {
+        idea: { status: 'todo', comment: 'Ask about copy' },
+        pr: { status: 'in-progress', comment: '' },
+        picked: { status: 'in-progress', comment: '' },
+        merged: { status: 'in-progress', comment: '' }
+      },
+      stagePicked: { picked: NOW },
+      prs: {
+        pr: { number: 1, title: 'a', url: 'u', state: 'open', checks: null, review: null },
+        picked: { number: 2, title: 'b', url: 'u', state: 'open', checks: null, review: null },
+        merged: { number: 3, title: 'c', url: 'u', state: 'merged', checks: null, review: null }
+      }
+    }),
+    NOW
+  )
+  assert.match(html, /class="task-note"><button class="stage" style="--stage:var\(--muted\)" data-stage-menu="idea"[^>]*><svg[\s\S]*?<\/svg>Todo<\/button><span class="note-text"[^>]*>Ask about copy/)
+  assert.match(html, /data-stage-suggest="in-review"[^>]*>[\s\S]*?<\/svg>In review\?</)
+  assert.match(html, /data-stage-suggest="completed"[^>]*>[\s\S]*?<\/svg>Done\?</)
+  assert.equal(html.match(/data-stage-suggest/g)?.length, 2, 'no suggestion once a status was picked by hand')
+  assert.ok(!html.includes('>In progress<'), 'the default status has no pill')
+})
+
+test('the menu offers Orca\'s statuses, custom ones in their colour, and a note', () => {
+  const statuses = [...DEFAULT_STATUSES, { id: 'testing', label: 'Needs testing', color: 'amber', icon: 'timer' }]
+  const html = menuHtml(t('a'), NOW, undefined, null, null, { status: 'needs-qa', comment: 'say "hi"' }, statuses)
+  assert.match(html, /data-set-stage="todo"><svg[^]*?<\/svg>Todo<[\s\S]*data-set-stage="completed">[\s\S]*?Done<[\s\S]*style="--stage:#f59e0b"[^>]*data-set-stage="testing"><svg[^>]*>[\s\S]*?<circle cx="12" cy="14" r="8"\/><\/svg>Needs testing</)
+  assert.match(html, /chip on"[^>]*data-set-stage="needs-qa">[\s\S]*?<\/svg>Needs qa</)
+  assert.match(html, /name="note"[^>]*value="say &quot;hi&quot;"/)
+  assert.ok(!menuHtml(t('b'), NOW, undefined, null).includes('data-set-stage'))
+})
+
+test('a note can be cleared from the row and from the menu', () => {
+  const html = renderPanel(view([t('a')], { stages: { a: { status: 'in-progress', comment: 'check Safari' } } }), NOW)
+  assert.match(html, /check Safari<\/span><button class="note-clear" data-note-clear/)
+  assert.match(menuHtml(t('a'), NOW, undefined, null, null, { status: 'todo', comment: 'x' }, DEFAULT_STATUSES), /data-note-clear>Clear</)
+  assert.ok(!menuHtml(t('a'), NOW, undefined, null, null, { status: 'todo', comment: '' }, DEFAULT_STATUSES).includes('data-note-clear'))
+})
+
+test('the status pill opens a menu of every Orca status, the current one checked', () => {
+  const html = stageMenuHtml(t('a'), { status: 'in-review', comment: '' }, DEFAULT_STATUSES)
+  assert.equal(html.match(/data-set-stage=/g)?.length, 4)
+  assert.match(html, /class="mi stage-mi on"[^>]*aria-checked="true" data-set-stage="in-review">/)
+  assert.match(stageMenuHtml(t('a'), { status: 'gone', comment: '' }, DEFAULT_STATUSES), /data-set-stage="gone"><svg[\s\S]*?<span>Gone</)
 })

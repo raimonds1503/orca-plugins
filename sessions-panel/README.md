@@ -11,6 +11,11 @@ Folder workspaces, each repo's main checkout, and projects hidden in Orca are le
   1 hour, 3 hours, Tomorrow 09:00, Next Monday 09:00, Next Wednesday 09:00, Forever (for branches like `staging`), or a
   custom date/time; Unsnooze from the same menu. Snoozes live in plugin storage (`snoozes`, keyed by workspace id). Removed
   workspaces and woken snoozes are dropped on the next list.
+- **Status and note**: each worktree's Orca board status (the statuses, colours and icons set up on
+  Orca's Workspace board, read from Orca's settings) shows as a pill under the row; the default status
+  has none. Press the pill, or use the `⋯` menu, to change it. While a task is on the default status, a
+  dashed pill suggests one from its PR (open: In review, merged: Done). The note is the worktree's Orca
+  comment, edited in the `⋯` menu and cleared with its ×. Both are written with `orca worktree set`.
 - **Start dev server**: the first item in the `⋯` menu (not on bots). It opens the workspace and runs
   `~/.local/bin/dev.sh` in a new terminal named "dev", as the Portless URLs panel's Start button does.
 

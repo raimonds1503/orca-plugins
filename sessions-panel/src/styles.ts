@@ -258,6 +258,44 @@ html.light .line2 .kind[class*="hue-"] { color: hsl(var(--h) var(--s, 60%) 36%);
 .tone-accent { color: var(--blue); background: color-mix(in srgb, var(--blue) 15%, transparent); }
 .tone-neutral { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
 
+/* Orca board status, a suggestion from the PR, and the note */
+.stage {
+  flex: none; font-size: 10px; font-weight: 600; line-height: 14px; padding: 0 6px; border-radius: 999px; white-space: nowrap;
+  color: var(--stage); border: 1px solid color-mix(in srgb, var(--stage) 45%, transparent);
+  background: color-mix(in srgb, var(--stage) 10%, transparent);
+}
+.stage, .chip { display: inline-flex; align-items: center; gap: 4px; }
+.stage .stage-icon { width: 10px; height: 10px; flex: none; }
+.chip .stage-icon { width: 11px; height: 11px; flex: none; }
+button.stage:not(.stage-suggest) { cursor: pointer; }
+button.stage:not(.stage-suggest):hover { background: color-mix(in srgb, var(--stage) 20%, transparent); }
+.stage-mi > .stage-icon { color: var(--stage); width: 13px; height: 13px; flex: none; }
+.stage-mi > .icon:last-child:not(.stage-icon) { color: var(--muted); width: 13px; height: 13px; }
+.stage-mi.on > span { color: var(--stage); font-weight: 600; }
+.stage-suggest { border-style: dashed; background: transparent; opacity: .75; cursor: pointer; }
+.stage-suggest:hover { opacity: 1; background: color-mix(in srgb, var(--stage) 14%, transparent); }
+.task-note {
+  display: flex; align-items: center; gap: 5px; min-width: 0; margin-top: 3px;
+  font-size: 11px; color: color-mix(in srgb, var(--fg) 70%, transparent);
+}
+.task-note > .icon { flex: none; width: 11px; height: 11px; color: var(--muted); }
+.note-clear {
+  flex: none; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; color: var(--muted); opacity: 0;
+}
+.row:hover .note-clear, .note-clear:focus-visible { opacity: 1; }
+.note-clear:hover { color: var(--fg); background: var(--hover); }
+.note-clear .icon { width: 11px; height: 11px; }
+.btn.ghost { background: transparent; color: var(--muted); border: 1px solid var(--line); }
+.btn.ghost:hover { color: var(--fg); filter: none; }
+.note-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.stage-chips { display: flex; flex-wrap: wrap; gap: 4px; padding: 0 6px 4px; }
+.chip {
+  font-size: 11px; font-weight: 500; line-height: 20px; padding: 0 8px; border-radius: 999px; color: var(--muted);
+  border: 1px solid var(--line);
+}
+.chip:hover { color: var(--stage); border-color: color-mix(in srgb, var(--stage) 50%, transparent); }
+.chip.on { color: var(--stage); border-color: color-mix(in srgb, var(--stage) 55%, transparent); background: color-mix(in srgb, var(--stage) 14%, transparent); }
+
 /* Empty, error, loading */
 .empty { display: flex; align-items: center; gap: 8px; padding: 10px 8px; color: var(--muted); font-size: 12px; }
 .empty .icon { color: var(--green); }

@@ -76,3 +76,24 @@ test('Jira links come from Orca worktree rows; status from the issue', async () 
   assert.deepEqual(statusFromIssue({ status: { name: 'To Do', categoryKey: 'new' } }), { name: 'To Do', category: 'todo' })
   assert.equal(statusFromIssue({}), null)
 })
+
+test('stages come from Orca worktree rows; changes become `orca worktree set` arguments', async () => {
+  const { stagesFromWorktrees, stageArgs } = await import('./stage')
+  assert.deepEqual(stagesFromWorktrees([{ identity: { key: 'k1' }, workspaceStatus: 'todo', comment: 'idea' }, { identity: { key: 'k2' } }, {}]), {
+    'identity:k1': { status: 'todo', comment: 'idea' },
+    'identity:k2': { status: 'in-progress', comment: '' }
+  })
+  assert.deepEqual(stageArgs('identity:k1', { status: 'in-review' }), ['worktree', 'set', '--worktree', 'identity:k1', '--workspace-status', 'in-review'])
+  assert.deepEqual(stageArgs('identity:k1', { comment: '' }), ['worktree', 'set', '--worktree', 'identity:k1', '--comment='])
+})
+
+test("Orca's board statuses come from its ui state, with the defaults as a fallback", async () => {
+  const { statusesFromUi } = await import('./stage')
+  const { DEFAULT_STATUSES } = await import('./protocol')
+  assert.deepEqual(statusesFromUi({ workspaceStatuses: [{ id: 'idea', label: 'Idea', color: 'violet', icon: 'flag' }, { id: 'x' }, { label: 'no id' }] }), [
+    { id: 'idea', label: 'Idea', color: 'violet', icon: 'flag' },
+    { id: 'x', label: 'x', color: 'neutral', icon: 'circle' }
+  ])
+  assert.deepEqual(statusesFromUi({}), DEFAULT_STATUSES)
+  assert.deepEqual(statusesFromUi({ workspaceStatuses: [] }), DEFAULT_STATUSES)
+})

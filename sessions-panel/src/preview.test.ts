@@ -5,7 +5,7 @@ import { assert, test } from 'orca/testing'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { css } from './styles'
 import { sampleState } from './sample'
-import { menuHtml, renderPanel } from './view'
+import { menuHtml, stageMenuHtml, renderPanel } from './view'
 
 const now = Date.now()
 const state = sampleState(now)
@@ -15,7 +15,7 @@ const DARK = '--orca-background:#0a0a0a;--orca-foreground:#ededed;--orca-muted-f
 const LIGHT = '--orca-background:#ffffff;--orca-foreground:#171717;--orca-muted-foreground:#737373;--orca-accent:#f4f4f5;--orca-border:#e5e5e5;--orca-input:#e5e5e5;--orca-popover:#ffffff;--orca-primary:#171717;--orca-primary-foreground:#ffffff'
 
 function frame(dark: boolean): string {
-  const doc = `<!doctype html><html class="${dark ? 'dark' : 'light'}"><head><style>:root{${dark ? DARK : LIGHT};--orca-radius:8px;--orca-font-sans:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;--orca-font-mono:ui-monospace,Menlo,monospace}${css}</style></head><body><main>${renderPanel(state, now)}</main><div class="menu" style="position:static;margin:8px">${menuHtml(tasks[4]!, now, undefined, null)}</div></body></html>`
+  const doc = `<!doctype html><html class="${dark ? 'dark' : 'light'}"><head><style>:root{${dark ? DARK : LIGHT};--orca-radius:8px;--orca-font-sans:-apple-system,BlinkMacSystemFont,system-ui,sans-serif;--orca-font-mono:ui-monospace,Menlo,monospace}${css}</style></head><body><main>${renderPanel(state, now)}</main><div class="menu" style="position:static;margin:8px">${stageMenuHtml(tasks[2]!, state.stages[tasks[2]!.id]!, state.statuses)}</div><div class="menu" style="position:static;margin:8px">${menuHtml(tasks[2]!, now, undefined, null, null, state.stages[tasks[2]!.id] ?? null, state.statuses)}</div></body></html>`
   return `<iframe style="width:340px;height:900px;border:0;margin:8px;vertical-align:top" srcdoc="${doc.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}"></iframe>`
 }
 

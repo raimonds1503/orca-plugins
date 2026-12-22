@@ -53,7 +53,24 @@ const M = 60_000
   },
   git: { 'AC-101 Extend refund flow to handle unpaid orders': { dirty: 15, unpushed: 3, behind: 0, upstream: false }, Favourites: { dirty: 0, unpushed: 0, behind: 12, upstream: true } },
   jira: { 'Fix Google Analytics events': { key: 'FH-1121', title: 'Fix Google Analytics events', url: 'u', status: { name: 'Waiting / Staging', category: 'progress' } } },
-  prError: null
+  prError: null,
+  stages: {
+    'Fix checkout redirect loop': { status: 'in-progress', comment: '' },
+    v2: { status: 'todo', comment: 'Split budget per category' },
+    'AC-101 Extend refund flow to handle unpaid orders': { status: 'status-5', comment: 'Test refunds on staging with a real unpaid order' },
+    'Fix Google Analytics events': { status: 'in-progress', comment: '' },
+    Favourites: { status: 'status-6', comment: '' },
+    'chat-integration': { status: 'in-progress', comment: '' }
+  },
+  stagePicked: {},
+  statuses: [
+    { id: 'todo', label: 'Plan', color: 'neutral', icon: 'circle' },
+    { id: 'in-progress', label: 'Development', color: 'conductor-progress', icon: 'conductor-progress' },
+    { id: 'status-5', label: 'Testing', color: 'amber', icon: 'timer' },
+    { id: 'in-review', label: 'Awaiting Review', color: 'blue', icon: 'circle-pause' },
+    { id: 'status-6', label: 'Ready to Deploy', color: 'rose', icon: 'circle-play' },
+    { id: 'completed', label: 'Deployed', color: 'conductor-review', icon: 'conductor-review' }
+  ]
 }
 
 }

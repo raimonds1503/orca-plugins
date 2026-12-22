@@ -24,6 +24,8 @@ declare module 'orca' {
     'task.showPorts': { input: { workspaceId: string }; output: { opened: boolean } }
     /** Opens the workspace and runs ~/.local/bin/dev.sh in a new "dev" terminal, then focuses it. */
     'task.startDev': { input: { workspaceId: string }; output: { terminalId: string; focused: boolean } }
+    'tasks.stages': { output: StagesAnswer }
+    'task.setStage': { input: { workspaceId: string } & StageChange; output: StagesAnswer }
     /** Snoozes a workspace until `until` (ms since epoch); answers every snooze. */
     'snooze.set': { input: { workspaceId: string; until: number }; output: Snoozes }
     /** Wakes a workspace now; answers every snooze. */
@@ -35,6 +37,17 @@ declare module 'orca' {
 
 /** Workspace id -> when a main thread was sent back (or a bot dismissed), ms since epoch. */
 export type SentBack = Record<string, number>
+
+export type TaskStage = { status: string; comment: string }
+export type StageChange = { status?: string; comment?: string }
+export type StageDef = { id: string; label: string; color: string; icon: string }
+export const DEFAULT_STATUSES: StageDef[] = [
+  { id: 'todo', label: 'Todo', color: 'neutral', icon: 'circle' },
+  { id: 'in-progress', label: 'In progress', color: 'conductor-progress', icon: 'conductor-progress' },
+  { id: 'in-review', label: 'In review', color: 'conductor-review', icon: 'conductor-review' },
+  { id: 'completed', label: 'Done', color: 'conductor-done', icon: 'conductor-done' }
+]
+export type StagesAnswer = { stages: Record<string, TaskStage>; picked: Record<string, number>; statuses: StageDef[] }
 
 /** Workspace id -> wake time (ms since epoch); `FOREVER` never wakes. */
 export type Snoozes = Record<string, number>

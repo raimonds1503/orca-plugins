@@ -1,10 +1,10 @@
 // Tasks panel (HTML). Holds the state, asks the worker for the list, redraws on workspace and agent
 // events, and keeps one timer for the next wake or the end of a Working linger.
-import type { TasksAnswer } from './protocol'
+import { DEFAULT_STATUSES, type StageChange, type TasksAnswer } from './protocol'
 import { shelve, trackWorking } from './shelve'
 import { css } from './styles'
 import { parseWakeTime } from './time'
-import { menuHtml, portsMenuHtml, sendBackLabel, renderPanel, type ViewState } from './view'
+import { menuHtml, portsMenuHtml, sendBackLabel, renderPanel, stageMenuHtml, type ViewState } from './view'
 
 const UI_KEY = 'ui'
 const REFRESH_DEBOUNCE_MS = 250
@@ -31,11 +31,14 @@ const state: ViewState = {
   ports: {},
   git: {},
   jira: {},
-  prError: null
+  prError: null,
+  stages: {},
+  stagePicked: {},
+  statuses: DEFAULT_STATUSES
 }
 let customError: string | null = null
 /** Which popover is open for `state.menuFor`: the snooze menu (⋯) or the portless URLs (globe). */
-let menuKind: 'snooze' | 'ports' = 'snooze'
+let menuKind: 'snooze' | 'ports' | 'stage' = 'snooze'
 
 const style = document.createElement('style')
 style.textContent = css
@@ -79,7 +82,7 @@ function findTask(id: string) {
 /** Where a right-click opened the menu (it opens at the cursor), or null to open under the button. */
 let menuAt: { x: number; y: number } | null = null
 
-function openMenu(id: string, kind: 'snooze' | 'ports' = 'snooze', at: { x: number; y: number } | null = null): void {
+function openMenu(id: string, kind: 'snooze' | 'ports' | 'stage' = 'snooze', at: { x: number; y: number } | null = null): void {
   if (state.menuFor === id && menuKind === kind && !at) return closeMenu()
   state.menuFor = id
   menuKind = kind
@@ -93,6 +96,13 @@ function openMenu(id: string, kind: 'snooze' | 'ports' = 'snooze', at: { x: numb
 function drawMenu(): void {
   const task = state.menuFor ? findTask(state.menuFor) : null
   if (!task) return closeMenu()
+  if (menuKind === 'stage') {
+    const stage = state.stages[task.id]
+    if (!stage) return closeMenu()
+    menu.innerHTML = stageMenuHtml(task, stage, state.statuses)
+    menu.hidden = false
+    return
+  }
   if (menuKind === 'ports') {
     const ports = state.ports[task.id]
     if (!ports) return closeMenu()
@@ -104,7 +114,15 @@ function drawMenu(): void {
   const now = Date.now()
   const out = shelve(state.answer!.tasks, state.snoozes, state.tracker, now, state.sentBack)
   const sendBackTo = out.active.some((t) => t.id === task.id) ? sendBackLabel(task) : null
-  menu.innerHTML = menuHtml(task, now, state.snoozes[task.id], customError, sendBackTo)
+  const active = document.activeElement instanceof HTMLInputElement && menu.contains(document.activeElement) ? document.activeElement : null
+  const typed = active ? { name: active.name, value: active.value, start: active.selectionStart, end: active.selectionEnd } : null
+  menu.innerHTML = menuHtml(task, now, state.snoozes[task.id], customError, sendBackTo, state.stages[task.id] ?? null, state.statuses)
+  const again = typed ? menu.querySelector<HTMLInputElement>(`input[name="${typed.name}"]`) : null
+  if (typed && again) {
+    again.value = typed.value
+    again.focus()
+    if (again.type === 'text') again.setSelectionRange(typed.start, typed.end)
+  }
   menu.hidden = false
 }
 
@@ -124,7 +142,7 @@ function placeMenu(): void {
     menu.style.top = `${menuAt.y + m.height > window.innerHeight - 6 ? Math.max(6, menuAt.y - m.height) : menuAt.y}px`
     return
   }
-  const attr = menuKind === 'ports' ? 'data-ports' : 'data-menu'
+  const attr = menuKind === 'ports' ? 'data-ports' : menuKind === 'stage' ? 'data-stage-menu' : 'data-menu'
   const button = root.querySelector<HTMLElement>(`[${attr}="${CSS.escape(state.menuFor ?? '')}"]`)
   if (!button) return closeMenu()
   const b = button.getBoundingClientRect()
@@ -197,6 +215,36 @@ async function loadPorts(): Promise<void> {
   } catch {
     /* no badges */
   }
+}
+
+async function loadStages(): Promise<void> {
+  try {
+    const answer = await orca.plugin.request('tasks.stages')
+    state.stages = answer.stages
+    state.stagePicked = answer.picked
+    state.statuses = answer.statuses
+    draw()
+  } catch {
+    /* no stage pills */
+  }
+}
+
+async function changeStage(id: string, change: StageChange): Promise<void> {
+  const before = state.stages[id]
+  if (before) state.stages = { ...state.stages, [id]: { ...before, ...change } }
+  if (change.status !== undefined) state.stagePicked = { ...state.stagePicked, [id]: Date.now() }
+  closeMenu()
+  draw()
+  try {
+    const answer = await orca.plugin.request('task.setStage', { workspaceId: id, ...change }, { timeoutMs: 30_000 })
+    state.stages = answer.stages
+    state.stagePicked = answer.picked
+    state.statuses = answer.statuses
+  } catch (e) {
+    state.error = `Could not update the status: ${errorText(e)}`
+    void loadStages()
+  }
+  draw()
 }
 
 /** Linked Jira tickets and their status (the worker caches 15 min); `stale` tasks re-read status. */
@@ -292,6 +340,7 @@ async function refresh(force = false): Promise<void> {
         void loadPorts()
         void loadGit(force ? state.answer.tasks.map((t) => t.id) : finishedTasks)
         void loadJira(force ? state.answer.tasks.map((t) => t.id) : finishedTasks)
+        void loadStages()
       }
     }
   }
@@ -404,6 +453,22 @@ root.addEventListener('click', (event) => {
     void orca.shell?.openExternal(pr.dataset.prUrl!)
     return
   }
+  const clearNote = target.closest<HTMLElement>('[data-note-clear]')?.closest<HTMLElement>('[data-open]')
+  if (clearNote) {
+    event.stopPropagation()
+    return void changeStage(clearNote.dataset.open!, { comment: '' })
+  }
+  const stageMenu = target.closest<HTMLElement>('[data-stage-menu]')
+  if (stageMenu) {
+    event.stopPropagation()
+    return openMenu(stageMenu.dataset.stageMenu!, 'stage')
+  }
+  const suggest = target.closest<HTMLElement>('[data-stage-suggest]')
+  const suggestRow = suggest?.closest<HTMLElement>('[data-open]')
+  if (suggest && suggestRow) {
+    event.stopPropagation()
+    return void changeStage(suggestRow.dataset.open!, { status: suggest.dataset.stageSuggest! })
+  }
   const ticket = target.closest<HTMLElement>('[data-jira-url]')
   if (ticket) {
     event.stopPropagation()
@@ -473,6 +538,9 @@ menu.addEventListener('click', (event) => {
     })
     return
   }
+  if (target.closest('[data-note-clear]')) return void changeStage(id, { comment: '' })
+  const chip = target.closest<HTMLElement>('[data-set-stage]')
+  if (chip) return void changeStage(id, { status: chip.dataset.setStage! })
   const preset = target.closest<HTMLElement>('[data-snooze]')
   if (preset) return void snooze(id, Number(preset.dataset.snooze))
   if (target.closest('[data-unsnooze]')) return void unsnooze(id)
@@ -482,6 +550,10 @@ menu.addEventListener('click', (event) => {
 menu.addEventListener('submit', (event) => {
   event.preventDefault()
   const id = state.menuFor
+  if (id && (event.target as HTMLElement).closest('[data-note]')) {
+    const note = menu.querySelector<HTMLInputElement>('input[name="note"]')
+    return void changeStage(id, { comment: (note?.value ?? '').trim() })
+  }
   const input = menu.querySelector<HTMLInputElement>('input[name="wake"]')
   if (!id || !input) return
   const parsed = parseWakeTime(input.value, Date.now())
