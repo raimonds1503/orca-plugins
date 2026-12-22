@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { access, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { findCli, forgetWorktreeRows, runCli, worktreeRows, workspaceIdOf, type WorktreeRow } from './orcacli'
 import { DEFAULT_STATUSES, type StageChange, type StageDef, type TaskStage } from './protocol'
@@ -19,12 +19,32 @@ export function statusesFromUi(ui: unknown): StageDef[] {
   return out.length ? out : DEFAULT_STATUSES
 }
 
-function sqliteRead(db: string, sql: string): Promise<string> {
+function sqlite(uri: string, sql: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('/usr/bin/sqlite3', ['-readonly', `file:${db}?mode=ro`, sql], { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
+    execFile('/usr/bin/sqlite3', ['-readonly', uri, sql], { timeout: 5000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) =>
       error ? reject(error) : resolve(String(stdout))
     )
   })
+}
+
+export function sqliteUris(db: string, hasWal: boolean): string[] {
+  return hasWal ? [`file:${db}?mode=ro`, `file:${db}?immutable=1`] : [`file:${db}?immutable=1`, `file:${db}?mode=ro`]
+}
+
+async function sqliteRead(db: string, sql: string): Promise<string> {
+  const hasWal = await access(`${db}-wal`).then(
+    () => true,
+    () => false
+  )
+  let lastError: unknown = null
+  for (const uri of sqliteUris(db, hasWal)) {
+    try {
+      return await sqlite(uri, sql)
+    } catch (e) {
+      lastError = e
+    }
+  }
+  throw lastError
 }
 
 let statusesCache: { at: number; statuses: StageDef[] } | null = null

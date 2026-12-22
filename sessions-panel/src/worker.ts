@@ -1,7 +1,7 @@
 // The plugin's worker: the only side that may call workspace.list, project.list and workspace.open.
 // Snoozes live in plugin storage under `snoozes`, keyed by workspace id.
 import type { OrcaWorkerApi } from 'orca/worker'
-import { findIcon, primePrCache, prCacheSnapshot, repoGroups, repoPrs } from './decor'
+import { findIcon, primePrCache, prCacheSnapshot, repoDefaultBranches, repoGroups, repoPrs } from './decor'
 import { openPluginPanel, openPortlessPanel, workspacePorts } from './ports'
 import { attention, shelve } from './shelve'
 import { workspacesGit } from './gitstate'
@@ -145,8 +145,7 @@ export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
   lastKinds = tasks.map((t) => ({ id: t.id, kind: t.kind }))
   lastIndex = {
     paths: tasks.map((t) => ({ id: t.id, path: paths.get(t.id) ?? '' })).filter((t) => t.path),
-    // PRs are looked up for feature worktrees only; a main branch's PRs are not about one task.
-    tasks: tasks.map((t) => ({ id: t.id, projectId: t.projectId, branch: t.kind === 'worktree' ? t.branch : null })),
+    tasks: tasks.map((t) => ({ id: t.id, kind: t.kind, projectId: t.projectId, branch: t.kind === 'bot' ? null : t.branch })),
     roots: new Map(projects.filter((p) => !p.hostId || p.hostId === 'local').map((p) => [p.id, p.path]))
   }
 
@@ -169,7 +168,7 @@ export async function listTasks(orca: OrcaWorkerApi): Promise<TasksAnswer> {
 let lastKinds: { id: string; kind: string }[] = []
 
 let lastIndex: {
-  tasks: { id: string; projectId: string | null; branch: string | null }[]
+  tasks: { id: string; kind: TaskKind; projectId: string | null; branch: string | null }[]
   roots: Map<string, string>
   /** Local workspace folders, for matching portless routes. */
   paths: { id: string; path: string }[]
@@ -221,8 +220,10 @@ export async function taskPrs(orca: OrcaWorkerApi, force = false, stale: readonl
   await Promise.all(
     [...byProject].map(async ([projectId, list]) => {
       try {
-        const map = await repoPrs(roots.get(projectId)!, force || stale.includes(projectId))
+        const root = roots.get(projectId)!
+        const [map, defaults] = await Promise.all([repoPrs(root, force || stale.includes(projectId)), repoDefaultBranches(root)])
         for (const t of list) {
+          if (t.kind === 'main' && defaults.has(t.branch!)) continue
           const pr = map.get(t.branch!)
           if (pr) prs[t.id] = pr
         }

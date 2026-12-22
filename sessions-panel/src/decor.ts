@@ -148,6 +148,28 @@ function run(file: string, args: string[], cwd: string): Promise<string> {
   })
 }
 
+const FALLBACK_DEFAULT_BRANCHES = new Set(['main', 'master'])
+const defaultBranches = new Map<string, Promise<ReadonlySet<string>>>()
+
+export function defaultBranchFromRef(ref: string): string | null {
+  const name = ref.trim().replace(/^refs\/remotes\//, '').replace(/^[^/]+\//, '')
+  return name || null
+}
+
+export function repoDefaultBranches(root: string): Promise<ReadonlySet<string>> {
+  let hit = defaultBranches.get(root)
+  if (!hit) {
+    hit = run('git', ['symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], root)
+      .then((ref) => {
+        const name = defaultBranchFromRef(ref)
+        return name ? new Set([name]) : FALLBACK_DEFAULT_BRANCHES
+      })
+      .catch(() => FALLBACK_DEFAULT_BRANCHES)
+    defaultBranches.set(root, hit)
+  }
+  return hit
+}
+
 const PR_FIELDS = 'number,title,url,state,isDraft,headRefName,updatedAt,reviewDecision,statusCheckRollup'
 /**
  * PRs appear or change when an agent finishes (or you push), and the panel asks for a fresh read

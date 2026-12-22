@@ -97,3 +97,16 @@ test("Orca's board statuses come from its ui state, with the defaults as a fallb
   assert.deepEqual(statusesFromUi({}), DEFAULT_STATUSES)
   assert.deepEqual(statusesFromUi({ workspaceStatuses: [] }), DEFAULT_STATUSES)
 })
+
+test("a repo's default branch comes from origin/HEAD", async () => {
+  const { defaultBranchFromRef } = await import('./decor')
+  assert.equal(defaultBranchFromRef('origin/main\n'), 'main')
+  assert.equal(defaultBranchFromRef('origin/release/2026'), 'release/2026')
+  assert.equal(defaultBranchFromRef(''), null)
+})
+
+test("Orca's database is read read-only while its write-ahead log exists, else as an immutable file", async () => {
+  const { sqliteUris } = await import('./stage')
+  assert.deepEqual(sqliteUris('/d/p.db', true), ['file:/d/p.db?mode=ro', 'file:/d/p.db?immutable=1'])
+  assert.deepEqual(sqliteUris('/d/p.db', false), ['file:/d/p.db?immutable=1', 'file:/d/p.db?mode=ro'])
+})
